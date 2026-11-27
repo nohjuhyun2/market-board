@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Market Board</title>
+<meta name="description" content="나스닥·S&P500·다우·코스피·코스닥·VIX 실시간 지수 보드">
+<style>
+  :root{--bg:#f6f7f9;--panel:#fff;--line:#e4e8ed;--ink:#141a20;--ink2:#5b6672;--ink3:#939ca6;
+        --accent:#1a73e8;--r:14px}
+  html[data-theme="dark"]{--bg:#0d1014;--panel:#151a21;--line:#242b34;--ink:#e9edf2;
+        --ink2:#98a3af;--ink3:#69737e;--accent:#7aa7ff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:14px/1.5 -apple-system,BlinkMacSystemFont,"Pretendard","Apple SD Gothic Neo",sans-serif}
+  header{position:sticky;top:0;z-index:20;background:var(--panel);border-bottom:1px solid var(--line);
+         padding:11px 18px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  h1{font-size:16px;font-weight:800;letter-spacing:-.02em;margin:0;white-space:nowrap}
+  .clock{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink2);white-space:nowrap}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--ink3)}
+  .dot.on{background:#0f9d58;box-shadow:0 0 0 3px rgba(15,157,88,.18)}
+  .clock b{color:var(--ink);font-variant-numeric:tabular-nums}
+  .spacer{flex:1}
+  .seg{display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+  .seg button{border:0;border-right:1px solid var(--line);border-radius:0;padding:6px 11px}
+  .seg button:last-child{border-right:0}
+  .seg button[aria-pressed="true"]{background:var(--accent);color:#fff}
+  button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel);
+         color:var(--ink);border-radius:9px;padding:6px 12px}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .tape{border-bottom:1px solid var(--line);background:var(--panel)}
+  main{padding:16px;display:grid;gap:13px;grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);
+        overflow:hidden;display:flex;flex-direction:column;min-height:232px}
+  .cap{display:flex;align-items:baseline;justify-content:space-between;gap:8px;
+       padding:11px 14px 7px;border-bottom:1px solid var(--line)}
+  .nm{font-weight:800;letter-spacing:-.01em}
+  .sym{font-size:11px;color:var(--ink3)}
+  .body{flex:1;min-height:176px}
+  footer{padding:10px 18px 26px;color:var(--ink3);font-size:11.5px;line-height:1.7}
+  dialog{border:1px solid var(--line);border-radius:var(--r);background:var(--panel);color:var(--ink);
+         padding:0;width:min(580px,93vw)}
+  dialog::backdrop{background:rgba(0,0,0,.45)}
+  .dh{padding:14px 18px;border-bottom:1px solid var(--line);font-weight:800}
+  .db{padding:14px 18px;max-height:56vh;overflow:auto}
+  .df{padding:12px 18px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}
+  .row{display:grid;grid-template-columns:1fr 1.1fr auto auto auto;gap:6px;margin-bottom:6px}
+  .row input{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;
+             background:var(--bg);color:var(--ink);min-width:0}
+  .row button{padding:5px 9px;line-height:1}
+  .hint{font-size:12px;color:var(--ink3);line-height:1.75;margin:10px 0 0}
+  .hint code{background:var(--bg);padding:1px 5px;border-radius:5px}
+  @media (max-width:520px){ header{gap:9px} .seg button{padding:6px 8px} }
+</style>
+</head>
+<body>
+<header>
+  <h1>Market Board</h1>
+  <span class="clock"><span class="dot" id="kd"></span>서울 <b id="kt">--:--</b> <span id="ks">-</span></span>
+  <span class="clock"><span class="dot" id="ud"></span>뉴욕 <b id="ut">--:--</b> <span id="us">-</span></span>
+  <div class="spacer"></div>
+  <div class="seg" id="ranges"></div>
+  <button id="bTheme">🌗</button>
+  <button id="bEdit">⚙️ 편집</button>
+</header>
+
+<div class="tape" id="tape"></div>
+<main id="board"></main>
+<footer>
+  시세는 TradingView 제공. 거래소·지수에 따라 실시간 또는 지연 시세가 표시됩니다. 투자 판단의 근거로 쓰지 마세요.
+</footer>
+
+<dialog id="dlg">
+  <div class="dh">보드 구성</div>
+  <div class="db">
+    <div id="rows"></div>
+    <button id="bAdd" style="margin-top:8px">＋ 항목 추가</button>
+    <p class="hint">
+      심볼은 TradingView 표기입니다.<br>
+      나스닥 <code>NASDAQ:IXIC</code> · S&amp;P500 <code>FOREXCOM:SPXUSD</code> ·
+      다우 <code>FOREXCOM:DJI</code> · 코스피 <code>KRX:KOSPI</code> · 코스닥 <code>KRX:KOSDAQ</code> ·
+      공포지수 <code>TVC:VIX</code><br>
+      <b>"이 심볼은 트레이딩뷰에서만 쓸 수 있습니다"</b>가 뜨면 사용권이 막힌 심볼입니다.
+      <code>SP:SPX</code>→<code>FOREXCOM:SPXUSD</code>, <code>DJ:DJI</code>→<code>FOREXCOM:DJI</code>,
+      <code>NASDAQ:IXIC</code>→<code>FOREXCOM:NSXUSD</code>(나스닥 100) 로 바꾸면 됩니다.<br>
+      삼성전자 <code>KRX:005930</code> · 애플 <code>NASDAQ:AAPL</code> · 엔비디아 <code>NASDAQ:NVDA</code> ·
+      달러원 <code>FX_IDC:USDKRW</code> · 비트코인 <code>BINANCE:BTCUSDT</code> · 금 <code>TVC:GOLD</code> ·
+      유가 <code>TVC:USOIL</code>
+    </p>
+  </div>
+  <div class="df">
+    <button id="bReset">기본값</button><button id="bCancel">취소</button>
+    <button class="primary" id="bSave">저장</button>
+  </div>
+</dialog>
+
+<script>
+const KEY='marketboard.static.v1';
+const DEFAULTS=[
+  {name:'나스닥 종합',symbol:'NASDAQ:IXIC'},{name:'S&P 500',symbol:'FOREXCOM:SPXUSD'},
+  {name:'다우존스',symbol:'FOREXCOM:DJI'},{name:'코스피',symbol:'KRX:KOSPI'},
+  {name:'코스닥',symbol:'KRX:KOSDAQ'},{name:'VIX 공포지수',symbol:'TVC:VIX'},
+];
+const RANGES=[{id:'1D',label:'1일'},{id:'1M',label:'1개월'},{id:'3M',label:'3개월'},
+              {id:'12M',label:'1년'},{id:'ALL',label:'전체'}];
+
+let state=(()=>{ try{const s=JSON.parse(localStorage.getItem(KEY)); if(s?.items?.length) return s;}catch{}
+                 return {items:structuredClone(DEFAULTS),theme:'light',range:'1D'}; })();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(state))}catch{}};
+const applyTheme=()=>document.documentElement.dataset.theme=state.theme;
+
+/* TradingView 위젯은 script 태그의 본문에 설정을 넣는 방식이라 직접 생성한다 */
+function widget(host,src,config){
+  host.innerHTML='';
+  const box=document.createElement('div');
+  box.className='tradingview-widget-container'; box.style.height='100%';
+  const slot=document.createElement('div');
+  slot.className='tradingview-widget-container__widget'; slot.style.height='100%';
+  box.appendChild(slot);
+  const sc=document.createElement('script'); sc.src=src; sc.async=true;
+  sc.textContent=JSON.stringify(config);
+  box.appendChild(sc); host.appendChild(box);
+}
+
+function render(){
+  const theme=state.theme==='dark'?'dark':'light';
+  widget(tape,'https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js',{
+    symbols:state.items.map(i=>({proName:i.symbol,title:i.name})),
+    showSymbolLogo:true,isTransparent:true,displayMode:'adaptive',colorTheme:theme,locale:'kr'});
+
+  board.innerHTML='';
+  state.items.forEach(it=>{
+    const card=document.createElement('div'); card.className='card';
+    card.innerHTML='<div class="cap"><span class="nm"></span><span class="sym"></span></div><div class="body"></div>';
+    card.querySelector('.nm').textContent=it.name||it.symbol;
+    card.querySelector('.sym').textContent=it.symbol;
+    board.appendChild(card);
+    widget(card.querySelector('.body'),
+      'https://s3.tradingview.com/external-embedding/embed-widget-mini-symbol-overview.js',
+      {symbol:it.symbol,width:'100%',height:'100%',locale:'kr',dateRange:state.range,
+       colorTheme:theme,isTransparent:true,autosize:true});
+  });
+}
+
+function buildRanges(){
+  ranges.innerHTML='';
+  RANGES.forEach(r=>{
+    const b=document.createElement('button');
+    b.textContent=r.label; b.setAttribute('aria-pressed',r.id===state.range);
+    b.onclick=()=>{state.range=r.id;save();buildRanges();render();};
+    ranges.appendChild(b);
+  });
+}
+
+/* 시장 시계 — 공휴일은 반영하지 않는다 */
+function clock(tz,o,c,t,s,dot){
+  const p=new Intl.DateTimeFormat('ko-KR',{timeZone:tz,hour:'2-digit',minute:'2-digit',
+          hour12:false,weekday:'short'}).formatToParts(new Date());
+  const g=k=>p.find(x=>x.type===k).value;
+  const m=+g('hour')*60 + +g('minute'), wk=!['토','일'].includes(g('weekday'));
+  const open=wk&&m>=o&&m<c;
+  t.textContent=`${g('hour')}:${g('minute')}`;
+  s.textContent=open?'개장':(wk?'폐장':'휴장');
+  dot.classList.toggle('on',open);
+}
+const ticks=()=>{clock('Asia/Seoul',540,930,kt,ks,kd);clock('America/New_York',570,960,ut,us,ud);};
+ticks(); setInterval(ticks,15000);
+
+/* 편집 */
+let draft=[];
+function drawRows(){
+  rows.innerHTML='';
+  draft.forEach((it,i)=>{
+    const r=document.createElement('div'); r.className='row';
+    r.innerHTML='<input placeholder="표시 이름"><input placeholder="TradingView 심볼">'+
+                '<button>↑</button><button>↓</button><button>✕</button>';
+    const [nm,sy]=r.querySelectorAll('input');
+    nm.value=it.name; sy.value=it.symbol;
+    nm.oninput=e=>it.name=e.target.value;
+    sy.oninput=e=>it.symbol=e.target.value.trim().toUpperCase();
+    const [u,d,x]=r.querySelectorAll('button');
+    u.onclick=()=>{if(i>0){[draft[i-1],draft[i]]=[draft[i],draft[i-1]];drawRows();}};
+    d.onclick=()=>{if(i<draft.length-1){[draft[i+1],draft[i]]=[draft[i],draft[i+1]];drawRows();}};
+    x.onclick=()=>{draft.splice(i,1);drawRows();};
+    rows.appendChild(r);
+  });
+}
+bEdit.onclick  =()=>{draft=structuredClone(state.items);drawRows();dlg.showModal();};
+bAdd.onclick   =()=>{draft.push({name:'',symbol:''});drawRows();};
+bReset.onclick =()=>{draft=structuredClone(DEFAULTS);drawRows();};
+bCancel.onclick=()=>dlg.close();
+bSave.onclick  =()=>{state.items=draft.filter(d=>d.symbol);save();dlg.close();render();};
+bTheme.onclick =()=>{state.theme=state.theme==='dark'?'light':'dark';applyTheme();save();render();};
+
+applyTheme(); buildRanges(); render();
+</script>
+</body>
+</html>
