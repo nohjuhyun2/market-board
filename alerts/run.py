@@ -237,7 +237,7 @@ def eok(v):
 
 
 def market_lines(judged, indices):
-    """장 전체 분위기 한 덩어리: 국내 장중이면 투자자별 순매수(잠정), 미국 장중이면 지수 등락."""
+    """장 분위기를 한 줄씩: 국장은 지수 등락과 투자자별 순매수(장중 잠정), 미국장은 지수와 VIX."""
     lines = []
     if any(j["open"] and j["currency"] == "KRW" for j in judged):
         for code in ("KOSPI", "KOSDAQ"):
@@ -245,14 +245,14 @@ def market_lines(judged, indices):
                 m = naver.kr_market(code)
             except Exception:
                 continue
-            lines.append(f"{m['name']} {m['close']:,.2f} ({m['chg']:+.2f}%) · 순매수 개인 {eok(m['individual'])}"
-                         f" · 외국인 {eok(m['foreign'])} · 기관 {eok(m['organ'])} · 프로그램 {eok(m['program'])}")
+            lines.append(f"{m['name']} {m['chg']:+.2f}% (외 {eok(m['foreign'])} · 기 {eok(m['organ'])}"
+                         f" · 개 {eok(m['individual'])})")
     if any(j["open"] and j["currency"] == "USD" for j in judged):
-        bits = [f"{name} {indices[c]['chg']:+.2f}%" for c, name in ((".IXIC", "나스닥"), (".INX", "S&P 500"))
+        bits = [f"{name} {indices[c]['chg']:+.2f}%" for c, name in ((".IXIC", "나스닥"), (".INX", "S&P"))
                 if (indices.get(c) or {}).get("chg") is not None]
         try:
             vix = naver.now(".VIX")
-            bits.append(f"VIX {vix['price']:.1f} ({vix['chg']:+.1f}%)")
+            bits.append(f"VIX {vix['price']:.1f}")
         except Exception:
             pass
         if bits:
@@ -260,42 +260,51 @@ def market_lines(judged, indices):
     return lines
 
 
+def short_line(j, signals):
+    """종목 한 줄: 이름 가격 오늘등락 · 신호(또는 구간)."""
+    chg = f" {j['chgDay']:+.1f}%" if j["chgDay"] is not None else ""
+    tail = ", ".join(signals) if signals else j["zone"]["signal"]
+    return f"{'📌' if j.get('held') else ''}{j['name']} {money(j['price'], j['currency'])}{chg} · {tail}"
+
+
+def short_factor(j):
+    """요인 설명에서 앞부분만 (예: '시장 전체 흐름을 따라간 움직임, 시장 대비 -0.3%p')."""
+    return (j.get("factor") or "").split(" (")[0]
+
+
 def build_messages(judged, now, cfg, indices=None):
+    """짧게 보낸다. 긴급은 소리 알림으로 따로, 정기 리포트는 몇 줄짜리 요약 하나."""
     judged = sorted(judged, key=lambda j: not j.get("held"))   # 보유 종목을 앞에
     urgent = [j for j in judged if j["urgent"]]
     watch = [j for j in judged if not j["urgent"] and j["watch"]]
-    rest = [j for j in judged if not j["urgent"] and not j["watch"]]
-    stamp = now.strftime("%m/%d %H:%M")
-    note = cfg.get("signalNote", "")
+    held_quiet = [j for j in judged if j.get("held") and not j["urgent"] and not j["watch"]]
+    rest = len(judged) - len(urgent) - len(watch) - len(held_quiet)
+    hm = now.strftime("%H:%M")
+    session = "·".join(n for n, cur in (("국장", "KRW"), ("미국장", "USD"))
+                       if any(j["open"] and j["currency"] == cur for j in judged)) or "장외"
     msgs = []
 
     if urgent:
-        text = "\n\n".join([f"🚨 [긴급 대응] {stamp} (서울) · {len(urgent)}종목"]
-                           + [block(j, "🚨 ") for j in urgent])
+        lines = [f"🚨 {hm} 긴급 {len(urgent)}종목"]
+        for j in urgent:
+            lines.append("🚨 " + short_line(j, j["urgent"]) + f" ({j['zone']['short']}·{j['zone']['signal']})")
+            if short_factor(j):
+                lines.append(f"   → {short_factor(j)}")
         msgs.append(notify.Message(
-            title=f"🚨 긴급 대응 {len(urgent)}종목", text=text, urgent=True,
-            push_body=" / ".join(f"{j['name']} {j['zone']['signal']} · {j['urgent'][0]}" for j in urgent)[:180],
+            title=f"🚨 긴급 {len(urgent)}종목", text="\n".join(lines), urgent=True,
+            push_body=" / ".join(f"{j['name']} {j['urgent'][0]}" for j in urgent)[:180],
             data={"kind": "urgent", "at": int(now.timestamp()), "items": [slim(j) for j in urgent]}))
 
-    parts = [f"📊 1시간 대응 리포트 · {stamp} (서울)",
-             f"긴급 {len(urgent)} · 주의 {len(watch)} · 그 밖 {len(rest)}"]
-    mkt = market_lines(judged, indices or {})
-    if mkt:
-        parts.append("👥 지금 장 분위기 (순매수는 장중 잠정치)\n" + "\n".join(mkt))
-    if urgent:
-        parts.append("🚨 긴급 (위 알림 참고)\n" + "\n".join(
-            f"🚨 {'📌' if j.get('held') else ''}{j['name']}: {j['zone']['signal']} · {', '.join(j['urgent'])}"
-            for j in urgent))
-    if watch:
-        parts.append("⚠️ 주의\n" + "\n\n".join(block(j, "⚠️ ") for j in watch))
+    lines = [f"📊 {hm} {session} · 긴급 {len(urgent)} · 주의 {len(watch)}"]
+    lines += market_lines(judged, indices or {})
+    lines += ["🚨 " + short_line(j, j["urgent"]) for j in urgent]
+    lines += ["⚠️ " + short_line(j, j["watch"]) for j in watch]
+    lines += [short_line(j, []) for j in held_quiet]
     if rest:
-        parts.append("✅ 그 밖 (밴드 경계에서 멀어 대응 없음)\n" + "\n".join(
-            f"{'📌' if j.get('held') else ''}{j['name']} {money(j['price'], j['currency'])} "
-            f"({(j['chgDay'] or 0):+.1f}%) · {j['zone']['signal']}" for j in rest))
-    parts.append(f"ℹ️ {note}")
+        lines.append(f"나머지 {rest}종목 대응 없음")
     msgs.append(notify.Message(
-        title="📊 1시간 대응 리포트", text="\n\n".join(parts), urgent=False,
-        push_body=f"긴급 {len(urgent)} · 주의 {len(watch)} · 그 밖 {len(rest)}",
+        title="📊 1시간 리포트", text="\n".join(lines), urgent=False,
+        push_body=f"긴급 {len(urgent)} · 주의 {len(watch)}",
         data={"kind": "hourly", "at": int(now.timestamp()), "items": [slim(j) for j in judged]}))
     return msgs
 
