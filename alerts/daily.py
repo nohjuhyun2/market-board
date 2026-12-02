@@ -22,6 +22,7 @@
 import argparse
 import html
 import json
+import os
 import re
 import sys
 import urllib.parse
@@ -51,6 +52,11 @@ US_SECTORS = {"XLK": "기술", "XLC": "통신", "XLY": "경기소비재", "XLF":
               "XLU": "유틸리티"}
 RISK_ON, RISK_OFF = ("XLK", "XLC", "XLY"), ("XLP", "XLU", "XLV")
 NOTE = "숫자를 정리한 것이며 투자 권유가 아닙니다. 결정은 직접 하세요."
+SITE = os.environ.get("SITE_URL", "https://market-board-woad.vercel.app").rstrip("/")
+
+
+def site_links():
+    return f"🔗 시세 보드: {SITE}/\n🔗 종목 탭: {SITE}/?tab=stk"
 
 
 # ---------- 공통 ----------
@@ -328,6 +334,7 @@ def build_kr(force):
     for sec in (stock_section(rows), news_section(items), checkpoint_section(kr_points([kospi, kosdaq], tr, fx, rows))):
         if sec:
             parts.append(sec)
+    parts.append(site_links())
     parts.append("ℹ️ " + NOTE)
     return notify.Message(
         title="🇰🇷 국장 마감 브리핑", text="\n\n".join(parts), urgent=False,
@@ -372,6 +379,7 @@ def build_us(force):
     for sec in (stock_section(rows), news_section(items), checkpoint_section(us_points(tr, sectors, rows))):
         if sec:
             parts.append(sec)
+    parts.append(site_links())
     parts.append("ℹ️ " + NOTE)
     body = " · ".join(f"{US_INDEX[c]} {pct(tr[c]['chg'], 1)}" for c in (".IXIC", ".INX") if tr.get(c))
     if tr.get(".VIX"):
