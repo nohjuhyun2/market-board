@@ -125,6 +125,9 @@ def _row(code, basic, totals):
         "per": num(val("per")),
         "pbr": num(val("pbr")),
         "dividendYield": num(val("dividendYieldRatio")),
+        "eps": num(val("eps")),                 # 적정 가격 밴드 계산용 (bands.json)
+        "cnsEps": num(val("cnsEps")),           # 국내만 있음 (추정EPS)
+        "bps": num(val("bps")),
         "high52": num(val("highPriceOf52Weeks")),
         "low52": num(val("lowPriceOf52Weeks")),
         "naverUrl": basic.get("endUrl"),

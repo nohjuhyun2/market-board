@@ -1,6 +1,6 @@
-"""적정 가격 밴드 계산. artifact/page.html의 calcBand와 같은 규칙이다 (둘 중 하나를 고치면 다른 쪽도 고친다).
+"""적정 가격 밴드 계산. index.html·artifact/page.html의 calcBand와 같은 규칙이다 (하나를 고치면 나머지도 고친다).
 
-밴드 가격 = 기준값 × 배수 (배수 구간은 artifact/bands.json)
+밴드 가격 = 기준값 × 배수 (배수 구간은 저장소 맨 위 bands.json. 사이트가 /bands.json으로 읽는다)
   · m=per : 추정EPS, 없으면 최근 EPS
   · m=pbr : BPS (div가 있으면 나눠서 환산. 예: 버크셔 A주 → B주)
 구간(rank): 0 하한 밴드 아래 · 1 하한 밴드 안 · 2 두 밴드 사이 · 3 상향 밴드 안 · 4 상향 밴드 위
@@ -9,7 +9,7 @@ import json
 import re
 from pathlib import Path
 
-BANDS_PATH = Path(__file__).resolve().parent.parent / "artifact" / "bands.json"
+BANDS_PATH = Path(__file__).resolve().parent.parent / "bands.json"
 NUM_RE = re.compile(r"[-+]?\d[\d,]*(?:\.\d+)?")
 EDGE_NAMES = ["하한 밴드 하단", "하한 밴드 상단", "상향 밴드 하단", "상향 밴드 상단"]
 
@@ -28,8 +28,9 @@ def load(path=BANDS_PATH):
 def calc(rule, detail):
     """종목 상세(api/stock.detail 응답)로 밴드 가격을 만든다. 기준값이 없으면 None."""
     ind = {i.get("code"): i.get("value") for i in detail.get("indicators") or []}
+    pick = lambda k: detail[k] if detail.get(k) is not None else num(ind.get(k))   # api/stock 응답의 eps·cnsEps·bps 칸, 없으면 지표 목록
     if rule["m"] == "per":
-        f, t = num(ind.get("cnsEps")), num(ind.get("eps"))
+        f, t = pick("cnsEps"), pick("eps")
         if f and f > 0:
             base, label = f, "추정EPS"
         elif t and t > 0:
@@ -37,7 +38,7 @@ def calc(rule, detail):
         else:
             return None
     else:
-        b = num(ind.get("bps"))
+        b = pick("bps")
         if not (b and b > 0):
             return None
         base, label = b / rule.get("div", 1), ("BPS(B주 환산)" if rule.get("div") else "BPS")

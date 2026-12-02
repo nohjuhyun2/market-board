@@ -113,6 +113,28 @@
   .overview.open{display:block}
   .more{font-size:12px;padding:3px 9px;margin-top:6px}
   .note{font-size:11px;color:var(--ink3);margin-top:18px;line-height:1.6}
+
+  /* ---------- 적정 가격 밴드 ---------- */
+  .band{position:relative;height:34px;margin:4px 0 2px}
+  .band .track{position:absolute;top:15px;height:4px;border-radius:2px;background:var(--line)}
+  .band .zone{position:absolute;top:10px;height:14px;border-radius:4px}
+  .zone.lo,.sw.lo{background:color-mix(in srgb,var(--down) 38%,transparent)}
+  .zone.hi,.sw.hi{background:color-mix(in srgb,var(--up) 38%,transparent)}
+  .band .mk{position:absolute;top:3px;width:2px;height:28px;margin-left:-1px;background:var(--ink);border-radius:1px}
+  .band .mk.cons{background:none;border-left:2px dotted var(--ink2);width:0;top:6px;height:22px}
+  .bandleg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11px;color:var(--ink3);margin-bottom:10px}
+  .bandleg span{display:inline-flex;align-items:center;gap:5px}
+  .sw{display:inline-block;width:14px;height:8px;border-radius:2px}
+  .sw.track{background:var(--line)} .sw.now{width:2px;height:12px;background:var(--ink)}
+  .sw.cons{width:0;height:12px;border-left:2px dotted var(--ink2)}
+  .kv.one{grid-template-columns:1fr}
+  .why{margin:10px 0 0;padding-left:18px;font-size:13px;color:var(--ink2);line-height:1.65}
+  .why li{margin-bottom:5px}
+  .why b{color:var(--ink);font-weight:700}
+  .act{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--bg);font-size:13px;line-height:1.6}
+  .act b{display:block;font-size:12px;margin-bottom:2px}
+  .pos{font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;border:1px solid var(--line);color:var(--ink2)}
+  .pos.lo{color:var(--down);border-color:var(--down)} .pos.hi{color:var(--up);border-color:var(--up)}
   .srow{display:grid;grid-template-columns:1fr auto auto auto;gap:6px;align-items:center;margin-bottom:6px}
   .srow span{font-size:13px}
   .srow small{color:var(--ink3);margin-left:6px}
@@ -142,7 +164,7 @@
       <div class="seg" id="sfilter">
         <button data-f="all">전체</button><button data-f="KOR">국내</button><button data-f="US">미국</button>
       </div>
-      <span class="src">시세·지표: 네이버 증권 · 1분마다 갱신 · 머리글을 누르면 정렬</span>
+      <span class="src">시세·지표: 네이버 증권 · 1분마다 갱신 · 의견: 적정 가격 밴드 위치로 정한 기계적 신호 · 머리글을 누르면 정렬</span>
     </div>
     <div class="tblwrap"><table id="stbl"><thead><tr></tr></thead><tbody></tbody></table></div>
   </div>
@@ -448,6 +470,7 @@ const COLS=[
   {key:'per',  label:'PER',     get:r=>r.per, asc:true},
   {key:'pbr',  label:'PBR',     get:r=>r.pbr, asc:true},
   {key:'div',  label:'배당',    get:r=>r.dividendYield},
+  {key:'band', label:'의견',    get:r=>bandOf(r)?.rank, asc:true},
 ];
 function buildFilter(){
   sfilter.querySelectorAll('button').forEach(b=>{
@@ -506,9 +529,93 @@ function stockRow(r){
     [fmtPrice(r.price,r.currency),''],[fmtPct(r.changePct),klass(r.changePct)],[fmtCap(r.marketCap?.text),''],
     [fmtX(r.per),''],[fmtX(r.pbr),''],[r.dividendYield==null?'—':r.dividendYield.toFixed(2)+'%',''],
   ].forEach(([t,c])=>tr.appendChild(el('td',c,t)));
+  if(!r.error){
+    const b=bandOf(r), td=el('td');
+    if(b){const z=BANDS.zones[b.rank]||{},pill=el('span','pos '+ZONE_K[b.rank],z.signal||z.short||'');pill.title=z.label||'';td.appendChild(pill);}
+    else td.textContent='—';
+    tr.appendChild(td);
+  }
   tr.onclick=()=>selectStock(r.code);
   return tr;
 }
+
+/* ---------- 적정 가격 밴드 ----------
+   기준은 /bands.json(종목별 PER·PBR 배수 구간과 근거, 구간별 투자 의견·대응). 밴드 가격 = 기준값 × 배수.
+   PER: 추정EPS, 없으면 최근 EPS / PBR: BPS(div가 있으면 나눠서 환산).
+   alerts/bands.py, artifact/page.html과 같은 규칙이다. 하나를 고치면 나머지도 고친다. */
+let BANDS={zones:[],stocks:{}};
+const ZONE_K=['lo','lo','mid','hi','hi'];
+const num=s=>{if(s==null) return null;const v=parseFloat(String(s).replace(/[^0-9.\-]/g,''));return Number.isFinite(v)?v:null;};
+// src: 목록 행이나 상세 응답. eps·cnsEps·bps 칸을 먼저 보고, 없으면 지표 목록(indicators)에서 찾는다.
+function bandOf(src){
+  const c=BANDS.stocks?.[src?.code];
+  if(!c||src.error||!(src.price>0)) return null;
+  const pick=k=>src[k]!=null?src[k]:num((src.indicators||[]).find(i=>i.code===k)?.value);
+  let base,label;
+  if(c.m==='per'){
+    const f=pick('cnsEps'), t=pick('eps');
+    if(f>0){base=f;label='추정EPS';} else if(t>0){base=t;label='최근 EPS';} else return null;
+  }else{
+    const b=pick('bps'); if(!(b>0)) return null;
+    base=b/(c.div||1); label=c.div?'BPS(B주 환산)':'BPS';
+  }
+  const p=src.price, lo=c.lo.map(x=>x*base), hi=c.hi.map(x=>x*base);
+  const rank=p<lo[0]?0:p<=lo[1]?1:p<hi[0]?2:p<=hi[1]?3:4;
+  const eps=pick('eps'), bps=pick('bps');
+  const roe=c.m==='pbr'&&!c.noRoe&&eps!=null&&bps>0?eps/bps:null;
+  return {c,base,label,mult:c.m==='per'?'PER':'PBR',now:p/base,lo,hi,rank,roe};
+}
+function bandSection(d){
+  const b=bandOf(d); if(!b) return null;
+  const c=b.c, cur=d.currency, P=v=>fmtPrice(v,cur)+(cur==='USD'?' USD':'원');
+  const gap=v=>fmtPct((v-d.price)/d.price*100), x=v=>v.toLocaleString('ko-KR',{maximumFractionDigits:2});
+  const cons=d.consensus?.targetMean, z=BANDS.zones[b.rank]||{};
+  const s=section('적정 가격 밴드');
+
+  // 막대: 회색 = 52주 범위, 파랑 = 하한 밴드, 빨강 = 상향 밴드, 실선 = 현재가, 점선 = 목표주가 평균
+  const vals=[b.lo[0],b.hi[1],d.low52,d.high52,d.price,cons].filter(v=>v>0);
+  let mn=Math.min(...vals), mx=Math.max(...vals); const pad=(mx-mn)*.03; mn-=pad; mx+=pad;
+  const X=v=>(v-mn)/(mx-mn)*100, bar=el('div','band');
+  const part=(cls,a,zz,t)=>{const e=el('div',cls);e.style.left=X(a)+'%';e.style.width=(X(zz)-X(a))+'%';e.title=t;bar.appendChild(e);};
+  const mark=(cls,v,t)=>{if(!(v>0)) return;const e=el('div','mk '+cls);e.style.left=X(v)+'%';e.title=t;bar.appendChild(e);};
+  if(d.low52>0&&d.high52>0) part('track',d.low52,d.high52,'52주 범위');
+  part('zone lo',b.lo[0],b.lo[1],'하한 목표 밴드'); part('zone hi',b.hi[0],b.hi[1],'상향 목표 밴드');
+  mark('cons',cons,'증권사 목표주가 평균'); mark('now',d.price,'현재가');
+  s.appendChild(bar);
+  const leg=el('div','bandleg');
+  [['track','52주 범위'],['lo','하한 밴드'],['hi','상향 밴드'],['now','현재가'],['cons','목표주가 평균']].forEach(([k,t])=>{
+    if(k==='cons'&&!(cons>0)) return;
+    const sp=el('span'); sp.appendChild(el('i','sw '+k)); sp.append(t); leg.appendChild(sp);});
+  s.appendChild(leg);
+
+  const kv=el('div','kv one'), add=(k,v,cls)=>{const r=el('div');r.appendChild(el('span',null,k));r.appendChild(el('b',cls||null,v));kv.appendChild(r);};
+  add('상향 목표 밴드',`${P(b.hi[0])} ~ ${P(b.hi[1])}  (${gap(b.hi[0])} ~ ${gap(b.hi[1])})`,'up');
+  add('하한 목표 밴드',`${P(b.lo[0])} ~ ${P(b.lo[1])}  (${gap(b.lo[0])} ~ ${gap(b.lo[1])})`,'down');
+  add('투자 의견',z.signal||'—',ZONE_K[b.rank]==='lo'?'down':ZONE_K[b.rank]==='hi'?'up':null);
+  add('지금 위치',`${z.label||''} · ${b.mult} ${b.now.toFixed(2)}배`);
+  s.appendChild(kv);
+
+  const where=(name,v,[a,zz])=>!(v>0)?'':
+    v<a?`${name}: ${P(v)}, 밴드 하단보다 ${((a-v)/a*100).toFixed(1)}% 낮음.`:
+    v>zz?`${name}: ${P(v)}, 밴드 상단보다 ${((v-zz)/zz*100).toFixed(1)}% 높음.`:`${name}: ${P(v)}, 밴드 안.`;
+  const ul=el('ul','why'), li=(head,text)=>{const e=el('li');e.appendChild(el('b',null,head+' '));e.append(text);ul.appendChild(e);};
+  li('방식.',c.why);
+  li('하한.',`${b.label} ${P(b.base)} × ${b.mult} ${x(c.lo[0])}~${x(c.lo[1])}배. ${c.loWhy} ${where('52주 최저',d.low52,b.lo)}`);
+  li('상향.',`${b.label} ${P(b.base)} × ${b.mult} ${x(c.hi[0])}~${x(c.hi[1])}배. ${c.hiWhy} ${where('52주 최고',d.high52,b.hi)}`);
+  if(cons>0) li('교차 확인.',where('증권사 목표주가 평균',cons,b.hi)+
+    (cons>b.hi[1]*1.3?' 주가가 급하게 움직인 뒤에는 목표가가 늦게 따라오는 경우가 많아 참고만 한다.':''));
+  if(b.roe!=null) li('수익성.',`ROE(EPS ÷ BPS) 약 ${(b.roe*100).toFixed(1)}%. ROE가 높을수록 높은 PBR을 받을 근거가 된다.`);
+  s.appendChild(ul);
+
+  if(z.action){const a=el('div','act');a.appendChild(el('b',null,`지금 대응 · ${z.signal||''} (${z.label})`));a.append(z.action);s.appendChild(a);}
+  s.appendChild(el('div','note','배수 구간은 업종 특성과 52주 가격 범위를 보고 정한 가정이며, 가운데 값 ±3%로 좁게 잡았습니다. EPS·BPS가 바뀌면 밴드도 다시 계산됩니다. '+(BANDS.signalNote||'')));
+  return s;
+}
+fetch('/bands.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null).then(b=>{
+  if(!b||!b.stocks||!Array.isArray(b.zones)) return;          // 없어도 페이지는 밴드 없이 동작
+  BANDS=b;
+  if(state.tab==='stk'){drawTable(); if(dcur) {drawDetail(dcur); drawBigChart();}}
+});
 
 /* ---------- 상세 패널 ---------- */
 let dtimer=null, dchart=null, dcur=null;
@@ -576,6 +683,7 @@ function drawDetail(d){
     seg.appendChild(b);});
   row.appendChild(seg); row.appendChild(el('span','src chartcap','차트 불러오는 중…')); detail.appendChild(row);
   detail.appendChild(el('canvas','bigspark'));
+  const bsec=bandSection(d); if(bsec) detail.appendChild(bsec);
 
   /* 투자지표 */
   if(d.indicators?.length){

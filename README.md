@@ -26,7 +26,8 @@
   `artifact/build.py`가 `api/` 코드를 로컬에서 돌려 `artifact/data.json`에 스냅샷을 저장하고,
   `artifact/page.html`은 그 파일만 읽는다. 편집은 스냅샷 안에서 숨기기·순서 바꾸기만 된다.
 - 갱신: build.py를 다시 돌린 뒤 같은 아티팩트에 다시 게시한다 (실행 방법은 build.py 맨 위).
-- 적정 가격 밴드: `artifact/bands.json`에 종목별 기준(PER 또는 PBR), 하한·상향 배수 구간, 근거, 구간별 대응을 둔다.
+  다시 게시할 때 `bands.json`은 저장소 맨 위 파일을 같은 이름(`bands.json`)으로 함께 올린다.
+- 적정 가격 밴드: `bands.json`(저장소 맨 위, 사이트가 `/bands.json`으로 읽음)에 종목별 기준(PER 또는 PBR), 하한·상향 배수 구간, 근거, 구간별 대응을 둔다.
   가격은 적지 않고 배수만 적어서, 스냅샷의 EPS·BPS가 바뀌면 밴드도 따라 바뀐다. 알림(`alerts/`)도 이 파일을 같이 쓴다.
   구간 5개는 투자 의견(매수 적극·매수 권장·중립·매도 권장·매도 적극)과 1:1로 짝지어 있다. 규칙으로 정한 기계적 신호다.
 
@@ -43,7 +44,7 @@
 ## 보유 종목 (`alerts/holdings.json`)
 
 - `codes`에 보유 종목 코드를 적으면 두 알림 모두에서 📌 표시와 함께 맨 앞에 온다. 비어 있으면 관심 종목 전체를 같은 무게로 본다.
-- 코드는 `artifact/bands.json`의 `stocks`와 같은 표기. 밴드가 없는 종목은 bands.json에 규칙을 먼저 추가한다.
+- 코드는 `bands.json`의 `stocks`와 같은 표기. 밴드가 없는 종목은 bands.json에 규칙을 먼저 추가한다.
 
 ## 1시간 대응 알림 (`alerts/run.py`)
 
@@ -53,8 +54,8 @@
   - **긴급**(🚨, 소리 알림을 따로 먼저 보냄): 지난 1시간 사이 밴드 진입·이탈, 1시간 ±3% 또는 하루 ±6% 급변
   - **주의**(⚠️): 밴드 경계까지 2% 안쪽, 밴드 밖에 머무는 중
   - 급하게 움직인 종목은 지수·동종업종과 비교해 변동 요인(시장 전체 / 업종 공통 / 종목 고유)을 짐작해 붙인다
-  - 기준값은 `artifact/bands.json`의 `alerts`에서 바꾼다
-- `alerts/bands.py`: 밴드 계산. `artifact/page.html`의 calcBand와 같은 규칙이라 한쪽을 고치면 다른 쪽도 고친다.
+  - 기준값은 `bands.json`의 `alerts`에서 바꾼다
+- `alerts/bands.py`: 밴드 계산. `index.html`·`artifact/page.html`의 calcBand와 같은 규칙이라 하나를 고치면 나머지도 고친다.
 - `alerts/notify.py`: 텔레그램, 디스코드, 앱 푸시(Expo). 환경변수가 있는 채널만 보낸다. 긴급은 소리, 정기 리포트는 무음.
   앱을 만들면 앱이 받은 Expo 푸시 토큰을 `EXPO_PUSH_TOKENS`에 넣는다. 푸시의 `data`에 종목별 구조화 데이터가 들어 있다.
 - 실행: `.github/workflows/alerts.yml`이 평일 장 시간대에 매시 5분에 돌린다. 채널 값은 저장소 Actions Secrets에 넣는다.
