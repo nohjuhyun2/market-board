@@ -41,6 +41,15 @@
 - 뉴스는 구글 뉴스 RSS. CNN 공포·탐욕 지수는 자동 요청을 막아 두어 쓰지 않는다.
 - 로컬 확인: `python alerts/daily.py kr --dry-run --force` (또는 `us`)
 
+## 오늘의 주식 개념 (`alerts/concept.py`)
+
+- 평일 19:00(서울)에 주식·경제 개념 카드 하나를 보낸다. `.github/workflows/concept.yml`
+- 카드는 study 노트(`~/Documents/study/domains/econ/주제/`)를 옮긴 사본 `concepts/concepts.json`이다.
+  한 줄 정의, 비유, 작동 원리, 주식에 미치는 영향, 체크·시험 포인트, 노션 링크를 원문 그대로 줄여 담는다.
+- 노트를 고치거나 새로 쓰면 `python concepts/build.py`를 다시 돌리고 커밋한다 (study → 카드, 한 방향).
+- 순서는 `concepts/build.py`의 ORDER(주식에 바로 쓰이는 것부터). 2026-12-03부터 평일마다 하나씩, 다 돌면 처음부터.
+- 확인: `python alerts/concept.py --dry-run` (오늘 차례), `--n 5` (5번째 카드)
+
 ## 보유 종목 (`alerts/holdings.json`)
 
 - `codes`에 보유 종목 코드를 적으면 두 알림 모두에서 📌 표시와 함께 맨 앞에 온다. 비어 있으면 관심 종목 전체를 같은 무게로 본다.

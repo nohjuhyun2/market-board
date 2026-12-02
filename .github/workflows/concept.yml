@@ -1,0 +1,30 @@
+# 퇴근길 주식 개념 한 개. 평일 19:00(서울)에 보낸다. 채널 값은 다른 알림과 같은 Secrets를 쓴다.
+name: 오늘의 주식 개념
+
+on:
+  schedule:
+    - cron: "0 10 * * 1-5"    # 평일 19:00 (서울) = 10:00 UTC
+  workflow_dispatch:
+    inputs:
+      n:
+        description: "몇 번째 카드를 보낼지 (비우면 오늘 차례)"
+        required: false
+        default: ""
+
+jobs:
+  concept:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 개념 보내기
+        run: python alerts/concept.py ${N:+--n "$N"}
+        env:
+          N: ${{ inputs.n }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          EXPO_PUSH_TOKENS: ${{ secrets.EXPO_PUSH_TOKENS }}

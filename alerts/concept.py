@@ -1,0 +1,74 @@
+"""퇴근길 주식 개념 한 개. 평일 19:00(서울)에 concepts/concepts.json에서 하나씩 차례로 보낸다.
+
+순서는 START(첫 발송일)부터 센 평일 수로 정한다. 저장해 둘 상태가 없어서 Actions 캐시가 필요 없다.
+카드를 다 돌면 처음부터 다시 돈다. 카드는 study 노트를 옮긴 사본이다 (concepts/build.py).
+
+  python alerts/concept.py             오늘 차례 카드를 보낸다
+  python alerts/concept.py --dry-run   보내지 않고 화면에 찍는다
+  python alerts/concept.py --n 5       5번째 카드(1부터)를 찍어 본다
+"""
+import argparse
+import json
+import sys
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import notify  # noqa: E402
+
+KST = ZoneInfo("Asia/Seoul")
+CARDS_PATH = Path(__file__).resolve().parent.parent / "concepts" / "concepts.json"
+START = date(2026, 12, 3)      # 첫 카드를 보내는 날
+
+
+def weekdays_between(a, b):
+    """a부터 b 전날까지의 평일 수."""
+    n, d = 0, a
+    while d < b:
+        if d.weekday() < 5:
+            n += 1
+        d += timedelta(days=1)
+    return n
+
+
+def text_of(c, n, total):
+    lines = [f"📚 오늘의 주식 개념 ({n}/{total})", "", f"{c['icon']} {c['title']}" + (f" · {c['en']}" if c["en"] else "")]
+    if c["definition"]:
+        lines += ["", c["definition"]]
+    if c["analogy"]:
+        lines += ["", "🚗 비유" + (f": {c['analogyTitle']}" if c["analogyTitle"] else "")] + [f"· {x}" for x in c["analogy"]]
+    if c["how"]:
+        lines += ["", "⚙️ 어떻게 작동하나"] + [f"{i}. {x}" for i, x in enumerate(c["how"], 1)]
+    if c["impact"]:
+        lines += ["", f"📈 {c['impactTitle']}"] + [f"· {x}" for x in c["impact"]]
+    if c["check"]:
+        lines += ["", f"✅ {c['checkTitle']}"] + [f"· {x}" for x in c["check"]]
+    if c["notion"]:
+        lines += ["", f"🔗 전체 노트(노션): {c['notion']}"]
+    return "\n".join(lines)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="오늘의 주식 개념")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--n", type=int, help="몇 번째 카드를 보낼지 (1부터, 확인용)")
+    args = ap.parse_args()
+
+    cards = json.loads(CARDS_PATH.read_text(encoding="utf-8"))["cards"]
+    today = datetime.now(KST).date()
+    idx = (args.n - 1) if args.n else weekdays_between(START, today) % len(cards)
+    c = cards[idx]
+    msg = notify.Message(title=f"📚 {c['title']}", text=text_of(c, idx + 1, len(cards)), urgent=False,
+                         push_body=c["definition"][:180], data={"kind": "concept", "index": idx, "title": c["title"]})
+    channels = [notify.Console()] if args.dry_run else (notify.from_env() or [notify.Console()])
+    if not args.dry_run and not notify.from_env():
+        notify.explain_missing()
+    bad = notify.send_all(channels, msg)
+    print(f"{idx + 1}번 '{c['title']}' 보냄 → {', '.join(ch.name for ch in channels)}"
+          + (f" (실패: {', '.join(bad)})" if bad else ""))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
