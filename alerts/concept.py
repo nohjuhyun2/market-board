@@ -2,6 +2,8 @@
 
 순서는 START(첫 발송일)부터 센 평일 수로 정한다. 저장해 둘 상태가 없어서 Actions 캐시가 필요 없다.
 카드를 다 돌면 처음부터 다시 돈다. 카드는 study 노트를 옮긴 사본이다 (concepts/build.py).
+남은 새 카드가 5개일 때, 마지막 카드일 때, 복습 회차를 시작할 때 "새 개념을 추가하라"는 한 줄을 붙인다.
+새 카드는 목록 끝에 붙으니, 마지막 카드 전에 추가하면 이어서 나온다.
 
   python alerts/concept.py             오늘 차례 카드를 보낸다
   python alerts/concept.py --dry-run   보내지 않고 화면에 찍는다
@@ -32,8 +34,24 @@ def weekdays_between(a, b):
     return n
 
 
-def text_of(c, n, total):
-    lines = [f"📚 오늘의 주식 개념 ({n}/{total})", "", f"{c['icon']} {c['title']}" + (f" · {c['en']}" if c["en"] else "")]
+ADD_HINT = "Claude에게 \"개념 10개 추가해줘\"라고 말하면 study 노트·노션·카드에 함께 추가돼요."
+
+
+def reminder(n, total, rnd):
+    """카드가 떨어져 갈 때 새 개념을 추가하라고 알려 준다."""
+    left = total - n
+    if left == 5:
+        return f"📌 남은 새 카드 5개. 다 보면 처음부터 다시 나와요. {ADD_HINT}"
+    if left == 0:
+        return f"📌 마지막 카드예요. 다음부터는 1번부터 다시 나와요. 새 개념을 추가할 때예요. {ADD_HINT}"
+    if rnd >= 2 and n == 1:
+        return f"📌 {rnd}회차(복습)를 시작해요. 새 개념을 넣을 때예요. {ADD_HINT}"
+    return None
+
+
+def text_of(c, n, total, rnd=1):
+    head = f"📚 오늘의 주식 개념 ({n}/{total}" + (f" · {rnd}회차" if rnd >= 2 else "") + ")"
+    lines = [head, "", f"{c['icon']} {c['title']}" + (f" · {c['en']}" if c["en"] else "")]
     if c["definition"]:
         lines += ["", c["definition"]]
     if c["analogy"]:
@@ -46,6 +64,9 @@ def text_of(c, n, total):
         lines += ["", f"✅ {c['checkTitle']}"] + [f"· {x}" for x in c["check"]]
     if c["notion"]:
         lines += ["", f"🔗 전체 노트(노션): {c['notion']}"]
+    note = reminder(n, total, rnd)
+    if note:
+        lines += ["", note]
     return "\n".join(lines)
 
 
@@ -57,9 +78,11 @@ def main():
 
     cards = json.loads(CARDS_PATH.read_text(encoding="utf-8"))["cards"]
     today = datetime.now(KST).date()
-    idx = (args.n - 1) if args.n else weekdays_between(START, today) % len(cards)
+    passed = weekdays_between(START, today)
+    idx = (args.n - 1) if args.n else passed % len(cards)
+    rnd = 1 if args.n else passed // len(cards) + 1
     c = cards[idx]
-    msg = notify.Message(title=f"📚 {c['title']}", text=text_of(c, idx + 1, len(cards)), urgent=False,
+    msg = notify.Message(title=f"📚 {c['title']}", text=text_of(c, idx + 1, len(cards), rnd), urgent=False,
                          push_body=c["definition"][:180], data={"kind": "concept", "index": idx, "title": c["title"]})
     channels = [notify.Console()] if args.dry_run else (notify.from_env() or [notify.Console()])
     if not args.dry_run and not notify.from_env():
