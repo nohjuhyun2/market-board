@@ -60,7 +60,7 @@
 - `alerts/bands.py`: 밴드 계산. `index.html`·`artifact/page.html`의 calcBand와 같은 규칙이라 하나를 고치면 나머지도 고친다.
 - `alerts/notify.py`: 텔레그램, 디스코드, 앱 푸시(Expo). 환경변수가 있는 채널만 보낸다. 긴급은 소리, 정기 리포트는 무음.
   앱을 만들면 앱이 받은 Expo 푸시 토큰을 `EXPO_PUSH_TOKENS`에 넣는다. 푸시의 `data`에 종목별 구조화 데이터가 들어 있다.
-- 실행: `.github/workflows/alerts.yml`이 평일 장 시간대에 매시 5분에 돌린다. 채널 값은 저장소 Actions Secrets에 넣는다.
+- 실행: `.github/workflows/alerts.yml`이 평일 국장 시간(09:05~15:05)에만 매시 5분에 돌린다. 뉴욕장 시간(밤)은 돌리지 않는다. 채널 값은 저장소 Actions Secrets에 넣는다.
 - 로컬 확인: `python alerts/run.py --dry-run --force` (보내지 않고 화면에 찍음, curl_cffi 필요)
 - `artifact/`는 `.vercelignore`로 Vercel 배포에서 빠진다.
 
