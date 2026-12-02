@@ -1,0 +1,43 @@
+# 1시간 대응 전략 알림. 장이 열린 종목이 없으면 run.py가 알아서 아무것도 보내지 않는다.
+# 채널 값은 저장소 Settings → Secrets and variables → Actions에 넣는다 (넣은 채널만 보낸다).
+name: 1시간 대응 알림
+
+on:
+  schedule:
+    # UTC 기준. 0~6시 = 서울장(KST 09~15시), 13~21시 = 뉴욕장(서머타임 앞뒤 모두 포함). 월~금.
+    - cron: "5 0-6,13-21 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "장이 닫혀 있어도 전 종목으로 보내기 (확인용)"
+        type: boolean
+        default: false
+
+jobs:
+  alert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      # 미국 종목의 1시간 비교용 직전 가격(alerts/state)을 실행 사이에 이어 받는다
+      - uses: actions/cache/restore@v4
+        with:
+          path: alerts/state
+          key: alert-state-${{ github.run_id }}
+          restore-keys: alert-state-
+      - run: python alerts/run.py ${{ inputs.force && '--force' || '' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          EXPO_PUSH_TOKENS: ${{ secrets.EXPO_PUSH_TOKENS }}
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: alerts/state
+          key: alert-state-${{ github.run_id }}

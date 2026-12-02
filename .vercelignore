@@ -2,3 +2,5 @@
 .vercel
 __pycache__/
 artifact
+alerts
+.github

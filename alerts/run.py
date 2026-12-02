@@ -1,0 +1,348 @@
+"""1시간마다 도는 대응 전략 알림.
+
+하는 일
+  1. 종목 시세·지표(네이버)를 받는다. 1시간 변화는 국내는 네이버 1분봉, 미국은 직전 실행 때 저장한 가격과 비교한다.
+     (미국 분봉은 네이버에 없다. 직전 가격은 state/last.json, GitHub Actions에서는 캐시로 이어 받는다.)
+  2. bands.json 규칙으로 밴드·구간·투자 의견을 계산하고, 1시간 전 가격과 비교한다.
+  3. 긴급 / 주의 / 그 밖으로 나눠 리포트를 만들고, 긴급이 있으면 소리 나는 알림을 따로 먼저 보낸다.
+  4. 급하게 움직인 종목은 지수·동종업종과 비교해 변동 요인을 짐작해 붙인다.
+
+긴급 기준 (bands.json의 alerts에서 바꾼다)
+  · 지난 1시간 사이 하한·상향 밴드에 들어가거나 밴드 밖으로 나감
+  · 1시간 등락 ±3% 이상, 또는 하루 등락 ±6% 이상
+주의 기준: 밴드 경계까지 2% 안쪽, 밴드 밖에 머무는 중, 밴드에서 사이 구간으로 돌아옴
+
+실행
+  python alerts/run.py              장이 열린 종목이 있을 때만 보낸다 (채널은 notify.py 환경변수)
+  python alerts/run.py --dry-run    보내지 않고 화면에 찍는다
+  python alerts/run.py --force      장이 닫혀 있어도 전 종목으로 만든다 (확인용)
+시세는 비공식 경로(네이버)라 막히거나 지연될 수 있다. 봇 차단을 우회하는 방법은 쓰지 않는다.
+보유 종목은 holdings.json에 적는다. 보유 종목은 📌 표시와 함께 리포트 맨 앞에 온다.
+"""
+import argparse
+import json
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "api"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bands  # noqa: E402
+import naver  # noqa: E402
+import notify  # noqa: E402
+import stock  # noqa: E402
+
+KST = ZoneInfo("Asia/Seoul")
+INDEX = {"KOSPI": ("KOSPI", "코스피"), "KOSDAQ": ("KOSDAQ", "코스닥"),
+         "NASDAQ": (".IXIC", "나스닥"), "US": (".INX", "S&P 500")}
+HERE = Path(__file__).resolve().parent
+STATE_PATH = HERE / "state" / "last.json"
+HOLDINGS_PATH = HERE / "holdings.json"
+
+
+# ---------- 데이터 ----------
+
+def load_holdings():
+    try:
+        return set(str(c) for c in json.loads(HOLDINGS_PATH.read_text(encoding="utf-8")).get("codes") or [])
+    except FileNotFoundError:
+        return set()
+
+
+def load_state():
+    try:
+        return json.loads(STATE_PATH.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def save_state(details, now_ts):
+    STATE_PATH.parent.mkdir(exist_ok=True)
+    prev = load_state()
+    for c, d in details.items():
+        if d.get("price") and not d.get("error"):
+            prev[c] = {"t": now_ts, "p": d["price"]}
+    STATE_PATH.write_text(json.dumps(prev, ensure_ascii=False), encoding="utf-8")
+
+
+def fetch_all(codes):
+    """종목 상세(네이버), 지수 지금 값, 국내 종목의 오늘 1분봉."""
+    def safe_detail(c):
+        try:
+            return stock.detail(c)
+        except Exception as e:
+            return {"code": c, "error": str(e)}
+
+    def safe_now(c):
+        try:
+            return naver.now(c)
+        except Exception as e:
+            return {"error": str(e)}
+
+    def safe_minutes(c):
+        try:
+            return naver.kr_minutes(c)
+        except Exception:
+            return []
+    kr = [c for c in codes if c.isdigit()]
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        details = dict(zip(codes, pool.map(safe_detail, codes)))
+        indices = dict(zip([s for s, _ in INDEX.values()], pool.map(safe_now, [s for s, _ in INDEX.values()])))
+        minutes = dict(zip(kr, pool.map(safe_minutes, kr)))
+    return details, indices, minutes
+
+
+def index_of(d):
+    if d.get("nation") == "KOR":
+        return INDEX["KOSDAQ"] if "KOSDAQ" in (d.get("exchange") or "").upper() else INDEX["KOSPI"]
+    return INDEX["NASDAQ"] if str(d.get("code", "")).endswith(".O") else INDEX["US"]
+
+
+def hour_window(code, minutes, state, now_ts):
+    """(지금 가격, 비교 가격, 비교 이름).
+    국내: 네이버 1분봉에서 마지막 봉과 그 1시간 전 봉. 장 시작 1시간이 안 됐으면 첫 봉과 비교한다.
+    미국: 직전 실행 때 저장한 가격 (40~100분 전 값만 쓴다. 너무 가깝거나 멀면 비교하지 않는다)."""
+    pts = minutes.get(code) or []
+    if len(pts) >= 2:
+        last = pts[-1]
+        before = [p for p in pts if p["t"] <= last["t"] - 3600]
+        ref = before[-1] if before else pts[0]
+        return last["c"], ref["c"], ("1시간" if before else "장 시작")
+    prev = state.get(code)
+    if prev and 40 * 60 <= now_ts - prev["t"] <= 100 * 60:
+        return None, prev["p"], f"{round((now_ts - prev['t']) / 60)}분"
+    return None, None, None
+
+
+# ---------- 판단 ----------
+
+def factor_hint(d, indices):
+    """하루 등락을 지수·동종업종과 비교해 어디서 온 움직임인지 짐작한다."""
+    chg = d.get("changePct")
+    if chg is None:
+        return None
+    sym, iname = index_of(d)
+    ich = (indices.get(sym) or {}).get("chg")
+    peers = [p["changePct"] for p in d.get("peers") or [] if p.get("changePct") is not None]
+    pavg = sum(peers) / len(peers) if peers else None
+    parts = []
+    if ich is not None:
+        parts.append(f"{iname} {ich:+.1f}%")
+    if pavg is not None:
+        parts.append(f"동종업종 평균 {pavg:+.1f}%")
+    if ich is not None and abs(chg - ich) < 1.5:
+        why = "시장 전체 흐름을 따라간 움직임"
+    elif pavg is not None and abs(chg - pavg) < 1.5:
+        why = "업종 공통 요인 (업황·정책·경쟁사 소식)"
+    else:
+        why = "종목 고유 요인 가능성 (뉴스·공시·실적 확인)"
+    if ich is not None:
+        why += f", 시장 대비 {chg - ich:+.1f}%p"
+    flow = ""
+    dt = (d.get("dealTrend") or [None])[0]
+    if dt and dt.get("foreign") is not None:
+        f, o = dt["foreign"], dt.get("organ") or 0
+        flow = f" · 직전 거래일 외국인 {f:+,.0f}주, 기관 {o:+,.0f}주"
+    return f"{why} ({', '.join(parts)}){flow}"
+
+
+def judge(code, d, ctx, cfg):
+    rule = cfg["stocks"].get(code)
+    if not rule or d.get("error") or not d.get("price"):
+        return None
+    band = bands.calc(rule, d)
+    if not band:
+        return None
+    th, zones = cfg.get("alerts", {}), cfg["zones"]
+    p = d["price"]
+    r_now = bands.rank(band, p)
+    last, ref, ref_label = hour_window(code, ctx["minutes"], ctx["state"], ctx["now"])
+    last = last or p                                         # 미국은 지금 가격과 직전 저장 가격을 비교한다
+    r_ref = bands.rank(band, ref) if ref else None
+    r_last = bands.rank(band, last)
+    chg_1h = (last - ref) / ref * 100 if ref else None
+    chg_day = d.get("changePct")
+    edge = bands.nearest_edge(band, p)
+
+    urgent, watch = [], []
+    # 경계 근처에서 네이버·Yahoo가 서로 다른 구간을 가리키면 통과로 치지 않는다
+    crossed = r_ref is not None and r_last is not None and r_ref != r_last and r_last == r_now
+    if crossed:
+        move = f"{zones[r_ref]['label']} → {zones[r_last]['label']}"
+        (urgent if r_last in (0, 4) or (r_last in (1, 3) and r_ref == 2) else watch).append(move)
+    if chg_1h is not None and abs(chg_1h) >= th.get("urgentMovePct1h", 3.0):
+        urgent.append(f"{ref_label} {chg_1h:+.1f}% 급변")
+    if chg_day is not None and abs(chg_day) >= th.get("urgentMovePctDay", 6.0):
+        urgent.append(f"하루 {chg_day:+.1f}% 급변")
+    if not urgent:
+        if r_now in (0, 4) and not crossed:
+            watch.append(f"{zones[r_now]['label']} 유지")
+        if abs(edge["pct"]) <= th.get("nearPct", 2.0):
+            watch.append(f"{edge['name']}까지 {edge['pct']:+.1f}%")
+
+    sharp = any("급변" in u for u in urgent)                 # 급변이면 경계 통과와 겹쳐도 원인 확인을 먼저 권한다
+    action = zones[r_now]["action"]
+    if sharp:
+        action = th.get("moveAction", action) + " (구간 대응: " + zones[r_now]["action"] + ")"
+    return {
+        "code": code, "name": d.get("name") or code, "currency": d.get("currency"), "price": p,
+        "chgDay": chg_day, "chg1h": chg_1h, "refLabel": ref_label, "band": band, "rank": r_now,
+        "zone": zones[r_now], "edge": edge, "urgent": urgent, "watch": watch, "action": action,
+        "open": d.get("marketStatus") == "OPEN",
+        "factor": factor_hint(d, ctx["indices"]) if (urgent or watch) else None,
+        "held": code in ctx["held"],
+    }
+
+
+# ---------- 문장 ----------
+
+def money(v, cur):
+    return f"{v:,.0f}원" if cur == "KRW" else f"{v:,.2f} USD"
+
+
+def head_line(j):
+    s = f"{'📌' if j.get('held') else ''}{j['name']} {money(j['price'], j['currency'])}"
+    bits = []
+    if j["chgDay"] is not None:
+        bits.append(f"오늘 {j['chgDay']:+.1f}%")
+    if j["chg1h"] is not None:
+        bits.append(f"{j['refLabel']} {j['chg1h']:+.1f}%")
+    return s + (f" ({', '.join(bits)})" if bits else "")
+
+
+def band_line(j):
+    b, c = j["band"], j["currency"]
+    return (f"하한 {money(b['lo'][0], c)}~{money(b['lo'][1], c)} · "
+            f"상향 {money(b['hi'][0], c)}~{money(b['hi'][1], c)}")
+
+
+def block(j, tag=""):
+    lines = [f"{tag}{head_line(j)}",
+             f" · 의견: {j['zone']['signal']} ({j['zone']['label']})",
+             f" · 신호: {', '.join(j['urgent'] or j['watch'])}",
+             f" · 밴드: {band_line(j)}",
+             f" · 대응: {j['action']}"]
+    if j["factor"]:
+        lines.append(f" · 요인: {j['factor']}")
+    return "\n".join(lines)
+
+
+def eok(v):
+    if v is None:
+        return "-"
+    return f"{v / 10000:+.1f}조" if abs(v) >= 10000 else f"{v:+,.0f}억"
+
+
+def market_lines(judged, indices):
+    """장 전체 분위기 한 덩어리: 국내 장중이면 투자자별 순매수(잠정), 미국 장중이면 지수 등락."""
+    lines = []
+    if any(j["open"] and j["currency"] == "KRW" for j in judged):
+        for code in ("KOSPI", "KOSDAQ"):
+            try:
+                m = naver.kr_market(code)
+            except Exception:
+                continue
+            lines.append(f"{m['name']} {m['close']:,.2f} ({m['chg']:+.2f}%) · 순매수 개인 {eok(m['individual'])}"
+                         f" · 외국인 {eok(m['foreign'])} · 기관 {eok(m['organ'])} · 프로그램 {eok(m['program'])}")
+    if any(j["open"] and j["currency"] == "USD" for j in judged):
+        bits = [f"{name} {indices[c]['chg']:+.2f}%" for c, name in ((".IXIC", "나스닥"), (".INX", "S&P 500"))
+                if (indices.get(c) or {}).get("chg") is not None]
+        try:
+            vix = naver.now(".VIX")
+            bits.append(f"VIX {vix['price']:.1f} ({vix['chg']:+.1f}%)")
+        except Exception:
+            pass
+        if bits:
+            lines.append(" · ".join(bits))
+    return lines
+
+
+def build_messages(judged, now, cfg, indices=None):
+    judged = sorted(judged, key=lambda j: not j.get("held"))   # 보유 종목을 앞에
+    urgent = [j for j in judged if j["urgent"]]
+    watch = [j for j in judged if not j["urgent"] and j["watch"]]
+    rest = [j for j in judged if not j["urgent"] and not j["watch"]]
+    stamp = now.strftime("%m/%d %H:%M")
+    note = cfg.get("signalNote", "")
+    msgs = []
+
+    if urgent:
+        text = "\n\n".join([f"🚨 [긴급 대응] {stamp} (서울) · {len(urgent)}종목"]
+                           + [block(j, "🚨 ") for j in urgent])
+        msgs.append(notify.Message(
+            title=f"🚨 긴급 대응 {len(urgent)}종목", text=text, urgent=True,
+            push_body=" / ".join(f"{j['name']} {j['zone']['signal']} · {j['urgent'][0]}" for j in urgent)[:180],
+            data={"kind": "urgent", "at": int(now.timestamp()), "items": [slim(j) for j in urgent]}))
+
+    parts = [f"📊 1시간 대응 리포트 · {stamp} (서울)",
+             f"긴급 {len(urgent)} · 주의 {len(watch)} · 그 밖 {len(rest)}"]
+    mkt = market_lines(judged, indices or {})
+    if mkt:
+        parts.append("👥 지금 장 분위기 (순매수는 장중 잠정치)\n" + "\n".join(mkt))
+    if urgent:
+        parts.append("🚨 긴급 (위 알림 참고)\n" + "\n".join(
+            f"🚨 {'📌' if j.get('held') else ''}{j['name']}: {j['zone']['signal']} · {', '.join(j['urgent'])}"
+            for j in urgent))
+    if watch:
+        parts.append("⚠️ 주의\n" + "\n\n".join(block(j, "⚠️ ") for j in watch))
+    if rest:
+        parts.append("✅ 그 밖 (밴드 경계에서 멀어 대응 없음)\n" + "\n".join(
+            f"{'📌' if j.get('held') else ''}{j['name']} {money(j['price'], j['currency'])} "
+            f"({(j['chgDay'] or 0):+.1f}%) · {j['zone']['signal']}" for j in rest))
+    parts.append(f"ℹ️ {note}")
+    msgs.append(notify.Message(
+        title="📊 1시간 대응 리포트", text="\n\n".join(parts), urgent=False,
+        push_body=f"긴급 {len(urgent)} · 주의 {len(watch)} · 그 밖 {len(rest)}",
+        data={"kind": "hourly", "at": int(now.timestamp()), "items": [slim(j) for j in judged]}))
+    return msgs
+
+
+def slim(j):
+    """앱이 받을 구조화 데이터 (푸시 data, 나중에 앱 API로도 쓴다)."""
+    return {"code": j["code"], "name": j["name"], "price": j["price"], "currency": j["currency"],
+            "chgDay": j["chgDay"], "chg1h": j["chg1h"], "zone": j["zone"]["id"], "signal": j["zone"]["signal"],
+            "lo": j["band"]["lo"], "hi": j["band"]["hi"], "urgent": j["urgent"], "watch": j["watch"],
+            "held": j.get("held", False)}
+
+
+# ---------- 실행 ----------
+
+def main():
+    ap = argparse.ArgumentParser(description="1시간 대응 전략 알림")
+    ap.add_argument("--dry-run", action="store_true", help="보내지 않고 화면에 찍는다")
+    ap.add_argument("--force", action="store_true", help="장이 닫혀 있어도 전 종목으로 만든다")
+    args = ap.parse_args()
+
+    cfg = bands.load()
+    codes = list(cfg["stocks"])
+    details, indices, minutes = fetch_all(codes)
+    now = datetime.now(KST)
+    ctx = {"indices": indices, "minutes": minutes, "state": load_state(), "now": int(now.timestamp()),
+           "held": load_holdings()}
+    judged = [j for j in (judge(c, details[c], ctx, cfg) for c in codes) if j]
+    if not args.dry_run:
+        save_state(details, ctx["now"])                       # 다음 실행의 1시간 비교용 (미국 종목)
+    failed = [c for c in codes if details[c].get("error")]
+    if failed:
+        print(f"시세를 받지 못한 종목: {', '.join(failed)}")
+    if not args.force:
+        judged = [j for j in judged if j["open"]]
+        if not judged:
+            print("장이 열린 종목이 없어 보내지 않습니다.")
+            return 0
+
+    msgs = build_messages(judged, now, cfg, indices)
+    channels = [notify.Console()] if args.dry_run else (notify.from_env() or [notify.Console()])
+    bad = []
+    for m in msgs:
+        bad += notify.send_all(channels, m)
+    print(f"보냄: 메시지 {len(msgs)}개 → {', '.join(c.name for c in channels)}"
+          + (f" (실패: {', '.join(sorted(set(bad)))})" if bad else ""))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
