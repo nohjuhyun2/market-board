@@ -116,6 +116,13 @@ def from_env(env=os.environ):
     return out
 
 
+def explain_missing(env=os.environ):
+    """채널이 하나도 안 켜졌을 때 어떤 값이 비었는지 이름과 글자 수만 찍는다 (값은 찍지 않는다)."""
+    names = ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "DISCORD_WEBHOOK_URL", "EXPO_PUSH_TOKENS"]
+    print("보낼 채널이 없어 화면에만 찍습니다. 환경변수 글자 수: "
+          + ", ".join(f"{n}={len(env.get(n, '').strip())}" for n in names))
+
+
 def send_all(notifiers, msg):
     """한 채널이 실패해도 나머지는 보낸다. 실패한 채널 이름을 돌려준다."""
     failed = []

@@ -336,6 +336,8 @@ def main():
 
     msgs = build_messages(judged, now, cfg, indices)
     channels = [notify.Console()] if args.dry_run else (notify.from_env() or [notify.Console()])
+    if not args.dry_run and not notify.from_env():
+        notify.explain_missing()
     bad = []
     for m in msgs:
         bad += notify.send_all(channels, m)

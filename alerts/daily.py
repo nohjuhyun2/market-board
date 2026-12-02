@@ -391,6 +391,8 @@ def main():
     if msg is None:
         return 0
     channels = [notify.Console()] if args.dry_run else (notify.from_env() or [notify.Console()])
+    if not args.dry_run and not notify.from_env():
+        notify.explain_missing()
     bad = notify.send_all(channels, msg)
     print(f"보냄 → {', '.join(c.name for c in channels)}" + (f" (실패: {', '.join(bad)})" if bad else ""))
     return 1 if bad else 0
