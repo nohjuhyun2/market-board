@@ -1,0 +1,12 @@
+# 임시: 공개 전환 뒤 예약 실행이 도는지 확인용. 확인 뒤 지운다. 메시지는 보내지 않는다.
+name: 예약 실행 확인 (임시)
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "schedule fired at $(date -u)"
