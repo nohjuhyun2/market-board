@@ -70,11 +70,11 @@ def text_of(c, n, total, rnd=1):
     return "\n".join(lines)
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description="오늘의 주식 개념")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--n", type=int, help="몇 번째 카드를 보낼지 (1부터, 확인용)")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     cards = json.loads(CARDS_PATH.read_text(encoding="utf-8"))["cards"]
     today = datetime.now(KST).date()

@@ -1,9 +1,9 @@
 # 퇴근길 주식 개념 한 개. 평일 19:00(서울)에 보낸다. 채널 값은 다른 알림과 같은 Secrets를 쓴다.
 name: 오늘의 주식 개념
 
+# 예약 실행은 버셀(vercel.json crons → api/cron.py)로 옮겼다. GitHub 예약이 몇 시간씩 늦거나 빠져서(2026-12).
+# 여기는 손으로 돌리는 확인용(workflow_dispatch)만 남긴다.
 on:
-  schedule:
-    - cron: "0 10 * * 1-5"    # 평일 19:00 (서울) = 10:00 UTC
   workflow_dispatch:
     inputs:
       n:

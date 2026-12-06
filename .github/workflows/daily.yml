@@ -2,10 +2,9 @@
 # 채널 값은 alerts.yml과 같은 저장소 Secrets를 쓴다.
 name: 장 마감 브리핑
 
+# 예약 실행은 버셀(vercel.json crons → api/cron.py)로 옮겼다. GitHub 예약이 몇 시간씩 늦거나 빠져서(2026-12).
+# 여기는 손으로 돌리는 확인용(workflow_dispatch)만 남긴다.
 on:
-  schedule:
-    - cron: "10 7 * * 1-5"    # 국장: 평일 16:10 (서울) = 07:10 UTC
-    - cron: "0 23 * * 1-5"    # 미국장: 뉴욕 평일 마감 뒤, 서울 다음 날 08:00 = 23:00 UTC
   workflow_dispatch:
     inputs:
       market:

@@ -2,7 +2,7 @@
 
 하는 일
   1. 종목 시세·지표(네이버)를 받는다. 1시간 변화는 국내는 네이버 1분봉, 미국은 직전 실행 때 저장한 가격과 비교한다.
-     (미국 분봉은 네이버에 없다. 직전 가격은 state/last.json, GitHub Actions에서는 캐시로 이어 받는다.)
+     (미국 분봉은 네이버에 없다. 직전 가격은 state/last.json, 버셀에서는 /tmp라 실행 사이에 사라질 수 있다.)
   2. bands.json 규칙으로 밴드·구간·투자 의견을 계산하고, 1시간 전 가격과 비교한다.
   3. 긴급 / 주의 / 그 밖으로 나눠 리포트를 만들고, 긴급이 있으면 소리 나는 알림을 따로 먼저 보낸다.
   4. 급하게 움직인 종목은 지수·동종업종과 비교해 변동 요인을 짐작해 붙인다.
@@ -21,6 +21,7 @@
 """
 import argparse
 import json
+import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -39,7 +40,9 @@ KST = ZoneInfo("Asia/Seoul")
 INDEX = {"KOSPI": ("KOSPI", "코스피"), "KOSDAQ": ("KOSDAQ", "코스닥"),
          "NASDAQ": (".IXIC", "나스닥"), "US": (".INX", "S&P 500")}
 HERE = Path(__file__).resolve().parent
-STATE_PATH = HERE / "state" / "last.json"
+# 버셀 함수는 /tmp만 쓸 수 있다. 1시간 리포트는 국장 시간에만 돌아서 미국 종목 비교값은 지금 쓰이지 않으니,
+# 실행 사이에 사라져도 괜찮은 /tmp에 둔다.
+STATE_PATH = (Path("/tmp/alert-state") if os.environ.get("VERCEL") else HERE / "state") / "last.json"
 HOLDINGS_PATH = HERE / "holdings.json"
 
 
@@ -319,11 +322,11 @@ def slim(j):
 
 # ---------- 실행 ----------
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description="1시간 대응 전략 알림")
     ap.add_argument("--dry-run", action="store_true", help="보내지 않고 화면에 찍는다")
     ap.add_argument("--force", action="store_true", help="장이 닫혀 있어도 전 종목으로 만든다")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     cfg = bands.load()
     codes = list(cfg["stocks"])

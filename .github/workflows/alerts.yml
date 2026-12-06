@@ -2,11 +2,9 @@
 # 채널 값은 저장소 Settings → Secrets and variables → Actions에 넣는다 (넣은 채널만 보낸다).
 name: 1시간 대응 알림
 
+# 예약 실행은 버셀(vercel.json crons → api/cron.py)로 옮겼다. GitHub 예약이 몇 시간씩 늦거나 빠져서(2026-12).
+# 여기는 손으로 돌리는 확인용(workflow_dispatch)만 남긴다.
 on:
-  schedule:
-    # UTC 기준. 0~6시 = 서울장(KST 09:05~15:05), 월~금.
-    # 뉴욕장 시간(KST 밤~새벽)은 잠자는 시간이라 돌리지 않는다. 미국 종목은 08:00 미국장 마감 브리핑에서 본다.
-    - cron: "5 0-6 * * 1-5"
   workflow_dispatch:
     inputs:
       force:

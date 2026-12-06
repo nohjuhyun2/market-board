@@ -388,12 +388,12 @@ def build_us(force):
                           data={"kind": "daily-us", "at": int(now.timestamp()), "trend": tr})
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description="장 마감 브리핑")
     ap.add_argument("market", choices=["kr", "us"])
     ap.add_argument("--dry-run", action="store_true", help="보내지 않고 화면에 찍는다")
     ap.add_argument("--force", action="store_true", help="휴장일이어도 마지막 거래일 기준으로 만든다")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     msg = build_kr(args.force) if args.market == "kr" else build_us(args.force)
     if msg is None:

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/cron.py": {
+      "maxDuration": 60,
+      "includeFiles": "{alerts/**,concepts/**,bands.json}"
+    }
+  },
+  "crons": [
+    { "path": "/api/cron?job=hour", "schedule": "0 0 * * 1-5" },
+    { "path": "/api/cron?job=hour", "schedule": "0 1 * * 1-5" },
+    { "path": "/api/cron?job=hour", "schedule": "0 2 * * 1-5" },
+    { "path": "/api/cron?job=hour", "schedule": "0 3 * * 1-5" },
+    { "path": "/api/cron?job=hour", "schedule": "0 4 * * 1-5" },
+    { "path": "/api/cron?job=hour", "schedule": "0 5 * * 1-5" },
+    { "path": "/api/cron?job=hour", "schedule": "0 6 * * 1-5" },
+    { "path": "/api/cron?job=kr", "schedule": "0 7 * * 1-5" },
+    { "path": "/api/cron?job=us", "schedule": "0 23 * * 1-5" },
+    { "path": "/api/cron?job=concept", "schedule": "0 10 * * 1-5" }
+  ]
+}
