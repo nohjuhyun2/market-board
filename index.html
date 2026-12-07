@@ -91,6 +91,9 @@
   .dtop{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
   .dname{font-size:18px;font-weight:800;letter-spacing:-.02em}
   .dlink{font-size:12px;color:var(--accent);text-decoration:none}
+  /* 폰에서는 상세가 목록 아래에 붙어서, 목록의 그 종목으로 돌아가는 버튼을 둔다 */
+  .dback{display:none;margin:0 0 10px;padding:5px 10px;font-size:12px}
+  @media (max-width:1000px){.dback{display:inline-block}}
   .dprice{font-size:28px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1.15;margin-top:6px}
   .drow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0 4px;flex-wrap:wrap}
   .bigspark{width:100%;height:190px;display:block}
@@ -618,13 +621,18 @@ fetch('/bands.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>nu
 });
 
 /* ---------- 상세 패널 ---------- */
-let dtimer=null, dchart=null, dcur=null;
+let dtimer=null, dchart=null, dcur=null, pendingScroll=false;
 async function selectStock(code){
   state.sel=code; save(); drawTable();
   dchart=null;                                   // 이전 종목 차트가 잠깐 보이지 않게
   detail.innerHTML=''; detail.appendChild(el('div','empty','불러오는 중…'));
-  if(innerWidth<=1000) detail.scrollIntoView({behavior:'smooth',block:'start'});
+  if(innerWidth<=1000){scrollBelowHeader(detail); pendingScroll=true;}   // 내용이 그려진 뒤 한 번 더 맞춘다
   await loadDetail();
+}
+/* 위에 붙은 헤더에 가리지 않게, 헤더 높이만큼 띄워서 스크롤한다 (폰에서는 헤더가 두세 줄이라 높다) */
+function scrollBelowHeader(node){
+  const h=document.querySelector('header')?.getBoundingClientRect().height||0;
+  scrollTo({top:node.getBoundingClientRect().top+scrollY-h-8,behavior:'smooth'});
 }
 async function loadDetail(){
   clearTimeout(dtimer);
@@ -635,6 +643,7 @@ async function loadDetail(){
     if(code!==state.sel) return;
     const sameStock=dcur?.code===code;
     dcur=d; drawDetail(d);
+    if(pendingScroll){pendingScroll=false; scrollBelowHeader(detail);}  // 불러오는 중일 땐 페이지가 짧아 끝까지 못 내려간다
     if(sameStock&&dchart) drawBigChart(); loadDetailChart();
   }catch(e){
     if(code===state.sel&&dcur?.code!==code){
@@ -667,6 +676,11 @@ function drawBigChart(){
 function section(title){const s=el('div','dsec');s.appendChild(el('h3',null,title));return s;}
 function drawDetail(d){
   detail.innerHTML='';
+  const back=el('button','dback','↑ 목록으로');
+  back.type='button';
+  back.onclick=()=>(document.querySelector('tbody tr.sel')||document.getElementById('detail').previousElementSibling||document.body)
+    .scrollIntoView({behavior:'smooth',block:'center'});
+  detail.appendChild(back);
   const top=el('div','dtop'), nm=el('div');
   nm.appendChild(el('span','dname',d.name||d.code));
   nm.appendChild(el('span','sc',`${d.code} · ${d.exchange||''} · ${d.marketStatus==='OPEN'?'장중':'장 마감'}`));
