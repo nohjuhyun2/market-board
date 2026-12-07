@@ -6,6 +6,11 @@
   TradingView는 거래소 지수(나스닥·S&P·다우·VIX·KRX 전부)를 외부 위젯에서 막아서, 대체 심볼은 CFD(`FOREXCOM:NSXUSD` 등)를 쓴다.
 - 알림 시세: `alerts/naver.py`(네이버 공개 JSON). 봇 차단을 우회하는 방법은 쓰지 않는다.
 - 주의: `api/chart.py`는 Yahoo의 봇 차단을 브라우저 TLS 흉내(curl_cffi)로 넘는 방식이다. 네이버로 옮기는 게 다음 할 일이다.
+  - 확인한 것 (2026-12-08): 네이버 차트 JSON(`api.stock.naver.com/chart/{domestic|foreign}/{index|item}/코드/{minute|day|week}`)은
+    국내는 분봉·일봉·주봉이 다 오지만, 해외 지수·종목은 일봉·주봉만 오고 분봉이 빈 목록이다.
+    그대로 옮기면 해외 지수의 1일·5일 차트가 사라지고, 편집에서 넣는 환율·코인(`KRW=X`, `BTC-USD`) 심볼도 대응이 없다.
+    옮길 때는 1일·5일 해외 차트를 어떻게 할지(일봉으로 대체 / TradingView 위젯만) 먼저 정해야 한다.
+- `api/stock.py`(종목 탭)는 일반 요청으로 네이버를 부른다 (2026-12-08에 TLS 흉내를 뺐다). 알림도 이 모듈의 `detail()`을 쓴다.
 - 옛 TradingView 전용 페이지는 `tradingview.html`에 남아 있다.
 
 ## 배포
@@ -89,7 +94,7 @@
 - `alerts/notify.py`: 텔레그램, 디스코드, 앱 푸시(Expo). 환경변수가 있는 채널만 보낸다. 긴급은 소리, 정기 리포트는 무음.
   앱을 만들면 앱이 받은 Expo 푸시 토큰을 `EXPO_PUSH_TOKENS`에 넣는다. 푸시의 `data`에 종목별 구조화 데이터가 들어 있다.
 - 실행: 버셀 예약이 평일 국장 시간(09~15시)에 시간마다 한 번 돌린다. 뉴욕장 시간(밤)은 돌리지 않는다.
-- 로컬 확인: `python alerts/run.py --dry-run --force` (보내지 않고 화면에 찍음, curl_cffi 필요)
+- 로컬 확인: `python alerts/run.py --dry-run --force` (보내지 않고 화면에 찍음, 표준 라이브러리만으로 돈다)
 - `artifact/`는 `.vercelignore`로 Vercel 배포에서 빠진다.
 
 ## 구성

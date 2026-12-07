@@ -8,23 +8,26 @@
   · 미국: 네이버 코드. 나스닥은 끝에 .O (NVDA.O), 뉴욕거래소는 티커만 (JPM, KO, BRKb)
 
 데이터는 네이버 증권 모바일 API에서 받는다. 공식 제공이 아니라서 형식이 바뀌거나 막힐 수 있다.
+일반 HTTP 요청(User-Agent·Referer만 붙임)으로 받는다. 봇 차단을 우회하는 방법(TLS 흉내 등)은 쓰지 않는다.
+(2026-12: 예전엔 curl_cffi로 Chrome TLS 지문을 흉내 냈는데, 일반 요청으로도 같은 값이 와서 바꿨다. 알림 naver.py와 같은 방식)
 차트는 이 API가 아니라 /api/chart(Yahoo)로 그린다. 응답의 yahoo 필드가 그 심볼이다.
 """
 import json
 import re
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler
-
-from curl_cffi import requests as creq
 
 TIMEOUT = 10
 MAX_CODES = 30
 WORKERS = 8
 CACHE_OK = "public, max-age=0, s-maxage=60, stale-while-revalidate=300"
 CACHE_DEGRADED = "public, max-age=0, s-maxage=10, stale-while-revalidate=60"
-HEADERS = {"Referer": "https://m.stock.naver.com/"}
+HEADERS = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131 Safari/537.36",
+           "Referer": "https://m.stock.naver.com/"}
 DOMESTIC_RE = re.compile(r"^\d{6}$")
 OVERSEAS_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.\-]{0,15}$")
 NUM_RE = re.compile(r"[-+]?\d[\d,]*(?:\.\d+)?")
@@ -35,11 +38,13 @@ RESEARCH_URL = "https://finance.naver.com/research/company_read.naver?nid={}"
 # ---------- 공통 ----------
 
 def _get(url):
-    """스레드마다 따로 부를 수 있게 세션 없이 요청한다 (curl_cffi로 Chrome TLS 지문 사용)."""
-    r = creq.get(url, headers=HEADERS, timeout=TIMEOUT, impersonate="chrome")
-    if r.status_code != 200:
-        raise RuntimeError(f"HTTP {r.status_code}")
-    return r.json()
+    """스레드마다 따로 부를 수 있게 세션 없이 일반 요청으로 받는다."""
+    req = urllib.request.Request(url, headers=HEADERS)
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"HTTP {e.code}") from None
 
 
 def _base(code):
