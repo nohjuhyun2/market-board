@@ -95,6 +95,7 @@
   앱을 만들면 앱이 받은 Expo 푸시 토큰을 `EXPO_PUSH_TOKENS`에 넣는다. 푸시의 `data`에 종목별 구조화 데이터가 들어 있다.
 - 실행: 버셀 예약이 평일 국장 시간(09~15시)에 시간마다 한 번 돌린다. 뉴욕장 시간(밤)은 돌리지 않는다.
 - 로컬 확인: `python alerts/run.py --dry-run --force` (보내지 않고 화면에 찍음, 표준 라이브러리만으로 돈다)
+- 판단 규칙 테스트: `python -m unittest alerts/test_run.py` (네트워크 없이 돈다. 하루 급변 중복 줄이기, 실패 줄)
 - `artifact/`는 `.vercelignore`로 Vercel 배포에서 빠진다.
 
 ## 구성
