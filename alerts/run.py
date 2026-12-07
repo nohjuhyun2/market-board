@@ -364,6 +364,7 @@ def send_failure(codes, details, dry_run):
     print("시세 조회 실패 알림 보냄" + (f" (실패: {', '.join(bad)})" if bad else ""))
     return 1
 
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="1시간 대응 전략 알림")
     ap.add_argument("--dry-run", action="store_true", help="보내지 않고 화면에 찍는다")
