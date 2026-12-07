@@ -10,6 +10,9 @@
 긴급 기준 (bands.json의 alerts에서 바꾼다)
   · 지난 1시간 사이 하한·상향 밴드에 들어가거나 밴드 밖으로 나감
   · 1시간 등락 ±3% 이상, 또는 하루 등락 ±6% 이상
+    하루 급변은 직전 시간대(정시~정시) 내내 이미 기준을 넘어 있었으면 직전 실행이 알렸다고 보고
+    주의(⚠️ '하루 +7.0% 유지')로 내린다. 같은 종목에 소리 알림이 매시간 반복되지 않게 하려는 것.
+    버셀 무료 예약은 실행 시각이 시간대 안에서 들쭉날쭉해서, '내내 넘어 있었을 때'만 중복으로 본다 (놓치는 것보다 한 번 더 울리는 쪽).
 주의 기준: 밴드 경계까지 2% 안쪽, 밴드 밖에 머무는 중, 밴드에서 사이 구간으로 돌아옴
 
 실행
@@ -120,6 +123,21 @@ def hour_window(code, minutes, state, now_ts):
     return None, None, None
 
 
+def day_move_already_alerted(code, minutes, price, chg_day, threshold, now_ts):
+    """하루 급변이 직전 시간대(정시~정시) 내내 기준을 넘어 있었는지 (국내 1분봉으로 본다).
+    그랬다면 직전 실행이 그 시간대 어느 때 돌았든 이미 긴급으로 알렸다."""
+    pts = minutes.get(code) or []
+    if not pts or chg_day in (None, -100):
+        return False
+    prev_close = price / (1 + chg_day / 100)
+    end = now_ts - now_ts % 3600          # 이번 시간대의 정시
+    window = [p for p in pts if end - 3600 <= p["t"] < end]
+    if len(window) < 30:                  # 장 시작 전 시간대이거나 봉이 모자라면 판단하지 않는다
+        return False
+    sign = 1 if chg_day > 0 else -1
+    return all(sign * (p["c"] / prev_close - 1) * 100 >= threshold for p in window)
+
+
 # ---------- 판단 ----------
 
 def factor_hint(d, indices):
@@ -178,9 +196,16 @@ def judge(code, d, ctx, cfg):
         (urgent if r_last in (0, 4) or (r_last in (1, 3) and r_ref == 2) else watch).append(move)
     if chg_1h is not None and abs(chg_1h) >= th.get("urgentMovePct1h", 3.0):
         urgent.append(f"{ref_label} {chg_1h:+.1f}% 급변")
-    if chg_day is not None and abs(chg_day) >= th.get("urgentMovePctDay", 6.0):
-        urgent.append(f"하루 {chg_day:+.1f}% 급변")
+    day_th = th.get("urgentMovePctDay", 6.0)
+    day_held = False
+    if chg_day is not None and abs(chg_day) >= day_th:
+        if day_move_already_alerted(code, ctx["minutes"], p, chg_day, day_th, ctx["now"]):
+            day_held = True                                  # 직전 실행이 이미 울렸다
+        else:
+            urgent.append(f"하루 {chg_day:+.1f}% 급변")
     if not urgent:
+        if day_held:
+            watch.append(f"하루 {chg_day:+.1f}% 유지")
         if r_now in (0, 4) and not crossed:
             watch.append(f"{zones[r_now]['label']} 유지")
         if abs(edge["pct"]) <= th.get("nearPct", 2.0):
@@ -275,8 +300,9 @@ def short_factor(j):
     return (j.get("factor") or "").split(" (")[0]
 
 
-def build_messages(judged, now, cfg, indices=None):
-    """짧게 보낸다. 긴급은 소리 알림으로 따로, 정기 리포트는 몇 줄짜리 요약 하나."""
+def build_messages(judged, now, cfg, indices=None, failed=()):
+    """짧게 보낸다. 긴급은 소리 알림으로 따로, 정기 리포트는 몇 줄짜리 요약 하나.
+    failed: 시세를 받지 못한 종목 코드. 있으면 리포트 끝에 한 줄로 알린다."""
     judged = sorted(judged, key=lambda j: not j.get("held"))   # 보유 종목을 앞에
     urgent = [j for j in judged if j["urgent"]]
     watch = [j for j in judged if not j["urgent"] and j["watch"]]
@@ -305,6 +331,9 @@ def build_messages(judged, now, cfg, indices=None):
     lines += [short_line(j, []) for j in held_quiet]
     if rest:
         lines.append(f"나머지 {rest}종목 대응 없음")
+    if failed:
+        lines.append(f"⚠️ 시세를 받지 못한 종목 {len(failed)}개: {', '.join(failed[:6])}"
+                     + (" 외" if len(failed) > 6 else ""))
     msgs.append(notify.Message(
         title="📊 1시간 리포트", text="\n".join(lines), urgent=False,
         push_body=f"긴급 {len(urgent)} · 주의 {len(watch)}",
@@ -321,6 +350,19 @@ def slim(j):
 
 
 # ---------- 실행 ----------
+
+def send_failure(codes, details, dry_run):
+    """시세를 하나도 받지 못했을 때 한 번 알린다 (네이버 형식 변경·차단 등)."""
+    sample = next((details[c].get("error") for c in codes if details[c].get("error")), "")
+    msg = notify.Message(
+        title="⚠️ 시세 조회 실패",
+        text=f"⚠️ 1시간 리포트: 시세를 하나도 받지 못해 건너뛰어요 ({len(codes)}종목).\n"
+             f"오류 예: {str(sample)[:200]}\n네이버 응답 형식이 바뀌었거나 막혔을 수 있어요.",
+        urgent=False, push_body="시세를 받지 못해 1시간 리포트를 건너뜀", data={"kind": "error"})
+    channels = [notify.Console()] if dry_run else (notify.from_env() or [notify.Console()])
+    bad = notify.send_all(channels, msg)
+    print("시세 조회 실패 알림 보냄" + (f" (실패: {', '.join(bad)})" if bad else ""))
+    return 1
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="1시간 대응 전략 알림")
@@ -343,10 +385,13 @@ def main(argv=None):
     if not args.force:
         judged = [j for j in judged if j["open"]]
         if not judged:
+            if failed and len(failed) == len(codes) and now.weekday() < 5:
+                # 휴장일이면 시세는 잘 오고 장만 닫혀 있다. 전부 실패한 건 데이터 쪽 문제라 조용히 넘기지 않는다
+                return send_failure(codes, details, args.dry_run)
             print("장이 열린 종목이 없어 보내지 않습니다.")
             return 0
 
-    msgs = build_messages(judged, now, cfg, indices)
+    msgs = build_messages(judged, now, cfg, indices, failed)
     channels = [notify.Console()] if args.dry_run else (notify.from_env() or [notify.Console()])
     if not args.dry_run and not notify.from_env():
         notify.explain_missing()
