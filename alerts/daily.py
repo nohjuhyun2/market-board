@@ -104,8 +104,12 @@ def trends(codes):
 
 # ---------- 뉴스 ----------
 
-def news(query, n=5):
-    """구글 뉴스 RSS (한국어). 지난 24시간, 비슷한 제목·광고성 글은 거른다."""
+KR_MARKET_WORDS = ("코스피", "코스닥", "양대증시", "국내 증시", "국내증시")
+
+
+def news(query, n=5, exclude=()):
+    """구글 뉴스 RSS (한국어). 지난 24시간, 비슷한 제목·광고성 글은 거른다.
+    exclude: 제목에 이 말이 들어간 기사는 뺀다 (미국장 브리핑에 국장 마감 기사가 섞이지 않게)."""
     url = ("https://news.google.com/rss/search?q=" + urllib.parse.quote(f"{query} when:1d")
            + "&hl=ko&gl=KR&ceid=KR:ko")
     req = urllib.request.Request(url, headers={"User-Agent": naver.HEADERS["User-Agent"]})
@@ -120,6 +124,8 @@ def news(query, n=5):
             title = title[: -len(src) - 3]
         key = re.sub(r"\W", "", title)[:20]
         if not title or key in seen or any(w in title for w in ("기부", "이벤트", "할인", "쿠폰", "광고", "추천주")):
+            continue
+        if any(w in title for w in exclude):
             continue
         seen.add(key)
         out.append({"title": title, "source": src, "link": link})
@@ -353,7 +359,7 @@ def build_us(force):
         return None
     sectors = trends(list(US_SECTORS))
     rows = safe(stock_rows, "US") or []
-    items = safe(news, "뉴욕증시 마감") or []
+    items = safe(news, "뉴욕증시 마감", exclude=KR_MARKET_WORDS) or []
 
     parts = [header("🇺🇸", "미국장 마감 브리핑", now)]
     idx = [f"{name} {tr[c]['last']:,.2f} {arrow(tr[c]['chg'])}{pct(tr[c]['chg'])}"
