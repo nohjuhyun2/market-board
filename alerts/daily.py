@@ -8,6 +8,7 @@
   · 사람들의 동태
       국장: 투자자별 순매수(개인·외국인·기관, 억원), 프로그램 매매, 상승·하락 종목 수
       미국장: VIX(공포 지수), 미 10년물 금리, 섹터 ETF로 본 위험 선호, 반도체 지수
+  · 오늘 크게 움직인 종목과 이유: 시장 전체 시총 상위에서 잡주를 빼고 고른다 (movers.py)
   · 관심 종목: 크게 움직인 종목과 밴드 위치 (holdings.json에 보유 종목을 적으면 그 종목을 먼저)
   · 뉴스: 구글 뉴스 RSS의 지난 24시간 헤드라인
   · 체크 포인트: 규칙으로 뽑은 확인거리
@@ -36,6 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "api"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bands  # noqa: E402
+import movers  # noqa: E402
 import naver  # noqa: E402
 import notify  # noqa: E402
 import stock  # noqa: E402
@@ -337,7 +339,10 @@ def build_kr(force):
             crowd.append(f"  상승 {m['up']:.0f}(상한 {m['upper'] or 0:.0f}) · 하락 {m['down']:.0f}(하한 {m['lower'] or 0:.0f})"
                          f" · 보합 {m['flat'] or 0:.0f} → 오른 종목 {m['up'] / tot * 100:.0f}%")
     parts.append("👥 사람들의 동태 (누가 사고팔았나·종목 분위기)\n" + ("\n".join(crowd) or "데이터 없음"))
-    for sec in (stock_section(rows), news_section(items), checkpoint_section(kr_points([kospi, kosdaq], tr, fx, rows))):
+    day = (kospi or {}).get("date") or today.strftime("%Y%m%d")
+    idx_chg = {m["code"]: {"chg": m["chg"]} for m in (kospi, kosdaq) if m}
+    big = safe(movers.build, "kr", idx_chg, f"{day[:4]}-{day[4:6]}-{day[6:8]}")
+    for sec in (big, stock_section(rows), news_section(items), checkpoint_section(kr_points([kospi, kosdaq], tr, fx, rows))):
         if sec:
             parts.append(sec)
     parts.append(site_links())
@@ -382,7 +387,8 @@ def build_us(force):
         crowd.append("돈이 몰린 섹터: " + ", ".join(f"{US_SECTORS[s]} {pct(v['chg'], 1)}" for s, v in ranked[:3]))
         crowd.append("돈이 빠진 섹터: " + ", ".join(f"{US_SECTORS[s]} {pct(v['chg'], 1)}" for s, v in ranked[-3:]))
     parts.append("👥 사람들의 동태 (심리·돈의 방향)\n" + ("\n".join(crowd) or "데이터 없음"))
-    for sec in (stock_section(rows), news_section(items), checkpoint_section(us_points(tr, sectors, rows))):
+    big = safe(movers.build, "us", {c: tr[c] for c in (".IXIC", ".INX") if tr.get(c)}, (sp or {}).get("date") or expect)
+    for sec in (big, stock_section(rows), news_section(items), checkpoint_section(us_points(tr, sectors, rows))):
         if sec:
             parts.append(sec)
     parts.append(site_links())
