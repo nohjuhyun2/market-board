@@ -30,6 +30,7 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -58,7 +59,7 @@ SITE = os.environ.get("SITE_URL", "https://market-board-woad.vercel.app").rstrip
 
 
 def site_links():
-    return f"🔗 시세 보드: {SITE}/\n🔗 종목 탭: {SITE}/?tab=stk"
+    return f"🔗 오늘의 포인트와 볼 만한 종목: {SITE}/"
 
 
 # ---------- 공통 ----------
@@ -109,6 +110,15 @@ def trends(codes):
 KR_MARKET_WORDS = ("코스피", "코스닥", "양대증시", "국내 증시", "국내증시")
 
 
+def _news_day(item):
+    """기사 날짜(서울, YYYY-MM-DD). 없으면 None."""
+    m = re.search(r"<pubDate>(.*?)</pubDate>", item)
+    try:
+        return parsedate_to_datetime(m.group(1)).astimezone(KST).strftime("%Y-%m-%d") if m else None
+    except (TypeError, ValueError):
+        return None
+
+
 def news(query, n=5, exclude=()):
     """구글 뉴스 RSS (한국어). 지난 24시간, 비슷한 제목·광고성 글은 거른다.
     exclude: 제목에 이 말이 들어간 기사는 뺀다 (미국장 브리핑에 국장 마감 기사가 섞이지 않게)."""
@@ -130,7 +140,7 @@ def news(query, n=5, exclude=()):
         if any(w in title for w in exclude):
             continue
         seen.add(key)
-        out.append({"title": title, "source": src, "link": link})
+        out.append({"title": title, "source": src, "link": link, "day": _news_day(item)})
         if len(out) >= n:
             break
     return out

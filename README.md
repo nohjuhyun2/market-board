@@ -1,17 +1,20 @@
 # Market Board
 
-지수·종목 시세 보드(`index.html`)와, 텔레그램·디스코드로 받는 알림 두 가지(장 마감 브리핑, 1시간 대응 리포트)로 이루어져 있습니다.
+'오늘의 포인트' 페이지(`index.html`)와, 텔레그램·디스코드로 받는 알림(장 마감 브리핑, 1시간 대응 리포트, 개념 카드)으로 이루어져 있습니다.
+2026-12-29에 시세표·차트 화면을 없애고 지금 모습으로 바꿨다. 차트와 시세는 네이버 증권 링크로 대신한다. 국장만 다룬다.
 
-- 사이트 시세: `api/chart.py`(Yahoo)와 `api/stock.py`(네이버). API가 실패한 칸만 TradingView 위젯으로 대신한다.
-  TradingView는 거래소 지수(나스닥·S&P·다우·VIX·KRX 전부)를 외부 위젯에서 막아서, 대체 심볼은 CFD(`FOREXCOM:NSXUSD` 등)를 쓴다.
-- 알림 시세: `alerts/naver.py`(네이버 공개 JSON). 봇 차단을 우회하는 방법은 쓰지 않는다.
-- 주의: `api/chart.py`는 Yahoo의 봇 차단을 브라우저 TLS 흉내(curl_cffi)로 넘는 방식이다. 네이버로 옮기는 게 다음 할 일이다.
-  - 확인한 것 (2026-12-08): 네이버 차트 JSON(`api.stock.naver.com/chart/{domestic|foreign}/{index|item}/코드/{minute|day|week}`)은
-    국내는 분봉·일봉·주봉이 다 오지만, 해외 지수·종목은 일봉·주봉만 오고 분봉이 빈 목록이다.
-    그대로 옮기면 해외 지수의 1일·5일 차트가 사라지고, 편집에서 넣는 환율·코인(`KRW=X`, `BTC-USD`) 심볼도 대응이 없다.
-    옮길 때는 1일·5일 해외 차트를 어떻게 할지(일봉으로 대체 / TradingView 위젯만) 먼저 정해야 한다.
-- `api/stock.py`(종목 탭)는 일반 요청으로 네이버를 부른다 (2026-12-08에 TLS 흉내를 뺐다). 알림도 이 모듈의 `detail()`을 쓴다.
-- 옛 TradingView 전용 페이지는 `tradingview.html`에 남아 있다.
+## 첫 화면
+
+- `api/today.py?part=market`: 코스피 한 줄, 지수 4개, 투자 포인트 최대 3개, 뉴스. 포인트는 `points()`의 규칙으로 뽑는다. 5분 캐시.
+- `api/today.py?part=picks`: 볼 만한 종목 최대 5개. 규칙과 기준값은 `alerts/picks.py` 맨 위와 `RULES`. 30분 캐시.
+  투자자별 매매가 나온 마지막 거래일이 기준이라 장중에는 목록이 바뀌지 않는다. 맞는 종목이 없으면 '오늘은 없음'.
+- 지난 종목 성적: `alerts/record.py`가 `picks/history.json`에 적고, 페이지는 GitHub에서 그 파일을 바로 읽는다.
+  `.github/workflows/picks.yml`이 평일 세 번 돈다 (예약이 늦거나 빠져도 되게, 같은 날은 한 번만 적음).
+- **과거 시험 결과**: 외국인·기관 매수 규칙만 2026-02~12에 돌려 보니 20거래일 뒤 평균이 코스피보다 2.8%p 낮았다.
+  그래서 화면에 '사라는 신호가 아니에요'와 이 숫자를 같이 적는다. 규칙을 바꾸면 다시 시험하고 문구도 고친다.
+- 시세는 네이버 공개 JSON을 일반 요청으로 받는다 (`alerts/naver.py`, `api/stock.py`). 봇 차단을 우회하는 방법은 쓰지 않는다.
+- `api/chart.py`(Yahoo, 브라우저 TLS 흉내)는 이제 페이지에서 쓰지 않는다. 아래 claude.ai 스냅샷판(`artifact/build.py`)만 쓴다.
+- 테스트: `python -m unittest alerts/test_today.py alerts/test_picks.py alerts/test_movers.py alerts/test_run.py`
 
 ## 배포
 
@@ -35,12 +38,6 @@
 - 채널 값(`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` 등)은 버셀 환경 변수에 넣는다.
 - 무료 요금제는 실행 로그를 1시간만 남긴다. 지난 실행을 보려면 텔레그램 메시지로 확인한다.
 
-## 시장 브리핑 (만드는 중)
-
-- `briefings/`: 매일 아침 n8n이 `날짜.json`과 `latest.json`을 올린다.
-- 페이지는 같은 배포 안의 `briefings/latest.json`을 읽어 보여준다. 지난 파일은 요인 빈도 차트에 쓴다.
-- 시세는 `~/Documents/stock-dashboard`의 로컬 서버(`server.py`, Yahoo를 curl로 받음)를 거쳐 받는다.
-
 ## claude.ai 아티팩트 (스냅샷판)
 
 - 주소: https://claude.ai/artifact/5aWhL3fpibC1KuHHFrK6ZM (비공개, 공유는 페이지의 Share 메뉴에서)
@@ -49,7 +46,7 @@
   `artifact/page.html`은 그 파일만 읽는다. 편집은 스냅샷 안에서 숨기기·순서 바꾸기만 된다.
 - 갱신: build.py를 다시 돌린 뒤 같은 아티팩트에 다시 게시한다 (실행 방법은 build.py 맨 위).
   다시 게시할 때 `bands.json`은 저장소 맨 위 파일을 같은 이름(`bands.json`)으로 함께 올린다.
-- 적정 가격 밴드: `bands.json`(저장소 맨 위, 사이트가 `/bands.json`으로 읽음)에 종목별 기준(PER 또는 PBR), 하한·상향 배수 구간, 근거, 구간별 대응을 둔다.
+- 적정 가격 밴드: `bands.json`(저장소 맨 위, 종목 고르기와 알림이 같이 씀)에 종목별 기준(PER 또는 PBR), 하한·상향 배수 구간, 근거, 구간별 대응을 둔다.
   가격은 적지 않고 배수만 적어서, 스냅샷의 EPS·BPS가 바뀌면 밴드도 따라 바뀐다. 알림(`alerts/`)도 이 파일을 같이 쓴다.
   구간 5개는 투자 의견(매수 적극·매수 권장·중립·매도 권장·매도 적극)과 1:1로 짝지어 있다. 규칙으로 정한 기계적 신호다.
 

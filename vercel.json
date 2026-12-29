@@ -1,6 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
+    "api/today.py": {
+      "maxDuration": 60,
+      "includeFiles": "{alerts/**,bands.json}"
+    },
     "api/cron.py": {
       "maxDuration": 60,
       "includeFiles": "{alerts/**,concepts/**,bands.json}"

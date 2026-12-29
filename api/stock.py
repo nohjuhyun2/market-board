@@ -195,6 +195,7 @@ def detail(code):
             "url": RESEARCH_URL.format(r.get("id")),
         } for r in (integ.get("researches") or [])]
         peers = integ.get("industryCompareInfo") or []
+        out["industry"] = integ.get("industryCode")
     else:
         out["overview"] = integ.get("corporateOverview") or (integ.get("summaries") or {}).get("summary")
         ic = integ.get("industryCompareInfo") or {}
