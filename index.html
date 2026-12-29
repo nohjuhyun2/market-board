@@ -108,7 +108,7 @@ async function loadPicks(){
   try{
     const d=await get('/api/today?part=picks');
     $('picksSub').textContent=`${day(d.date)}까지 외국인과 기관이 함께 며칠째 산, 이익 나는 종목이에요. ${d.checked}개 중에서 골랐어요.`;
-    const warn=`<div class="note" style="margin-bottom:12px"><p><b>사라는 신호가 아니에요.</b> 외국인·기관 매수 기준만 올해 2~12월에 시험해 보니, 20거래일 뒤 평균이 코스피보다 2.8%p 낮았어요. 공부할 후보로만 보세요.</p></div>`;
+    const warn=`<div class="note" style="margin-bottom:12px"><p><b>사라는 신호가 아니에요.</b> 외국인·기관 매수 기준을 2년 남짓 시험해 보니, 20거래일 뒤 평균이 앞쪽 1년은 코스피와 비슷했고 최근 1년은 3.2%p 낮았어요. 공부할 후보로만 보세요.</p></div>`;
     if(!d.picks.length){el.innerHTML=warn+'<p class="note">오늘은 없음. 기준에 맞는 종목이 없어요.</p>';return}
     el.innerHTML=warn+d.picks.map(p=>`<article class="stock" data-code="${esc(p.code)}">
       <header><h3>${esc(p.name)}<small>${esc(p.market)} · 시총 ${esc(p.cap)}</small></h3>

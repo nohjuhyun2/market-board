@@ -50,14 +50,20 @@ class ValueTest(unittest.TestCase):
         self.assertIsNone(picks.value_signal(10_000, {"eps": 1000, "cnsEps": -5}))
         self.assertIsNone(picks.value_signal(30_000, {"eps": 1000, "cnsEps": 1000}))              # PER 30배
 
+    def test_falling_profit_and_abnormal_per_are_excluded(self):
+        self.assertIsNone(picks.value_signal(10_000, {"eps": 1000, "cnsEps": 830}))                # 이익 17% 감소
+        self.assertIsNotNone(picks.value_signal(10_000, {"eps": 1000, "cnsEps": 900}))             # 10% 감소까지는 둔다
+        self.assertIsNone(picks.value_signal(10_000, {"eps": 4000, "cnsEps": 4100}))               # PER 2.4배
+        self.assertIsNone(picks.value_signal(10_000, {"eps": 4000, "cnsEps": None}))               # 지난 이익으로도 2.5배
+
 
 class CautionTest(unittest.TestCase):
     S = {"day": 0.5, "gap20": 1.0, "close": 10_000}
 
-    def test_too_cheap_and_drop(self):
-        out = picks.cautions(dict(self.S, day=-6.1), {"per": 2.4}, {"eps": 4000, "cnsEps": 4100})
+    def test_drop_and_expensive(self):
+        out = picks.cautions(dict(self.S, day=-6.1), {"per": 20}, {"eps": 500, "cnsEps": 500})
         self.assertIn("6.1% 하락", out[0])
-        self.assertIn("PER 2.4배", out[1])
+        self.assertIn("PER 20배", out[1])
 
     def test_nothing_found(self):
         self.assertEqual(len(picks.cautions(self.S, {"per": 10}, {"eps": 1000, "cnsEps": 1000})), 1)

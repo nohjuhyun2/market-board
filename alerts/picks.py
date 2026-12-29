@@ -3,9 +3,10 @@
 급등주가 아니라 오래 들고 갈 후보를 좁히는 용도다. 오를 종목을 맞히는 규칙이 아니고, 매매 권유가 아니다.
 맞는 종목이 없으면 빈 목록을 돌려준다 (억지로 채우지 않는다).
 
-과거 시험 (2026-12-29, 수급 규칙 2~4만, 상위 5개, 다음 날 종가 매수): 2026-02~12 약 200거래일에서
-20거래일 뒤 평균이 코스피보다 2.8%p, 같은 종목군 평균보다 1.2%p 낮았다. 수급만으로는 이기지 못했다는 뜻이라
-사이트에도 그렇게 적는다. PER 규칙은 과거 추정치를 구할 수 없어 시험하지 못했다.
+과거 시험 (2026-12-29, research/picks_backtest.py, 수급 규칙 2~4만, 상위 5개, 다음 날 종가 매수, 2024-10-29~2026-12):
+20거래일 뒤 평균이 코스피와 비교해 앞쪽 기간 +0.1%p, 뒤쪽 기간(2025-11-14부터) -3.2%p였다. 기간·추세를 바꾼 규칙 8개도
+두 기간 모두 코스피와 같은 종목군 평균을 함께 이긴 것이 없었다. 그래서 수급 규칙의 숫자를 더 맞추지 않고, 사이트에도 그렇게 적는다.
+PER·이익 규칙(5)은 과거 추정치를 구할 수 없어 시험하지 못했다. 고른 이유와 어긋나는 종목을 빼는 상식 규칙이다.
 
 기준일은 투자자별 매매가 나온 마지막 거래일이다. 장중에는 어제가 기준이라 하루 동안 목록이 바뀌지 않는다.
 
@@ -14,7 +15,8 @@
   2. 최근 5일 동안 외국인도 기관도 합계로 샀고, 각자 3일 이상 샀다
   3. 둘이 산 양이 5일 거래량의 3% 이상 (스쳐 간 매수 빼기)
   4. 기준일에 5% 넘게 오르거나 5일 동안 10% 넘게 오른 종목은 뺀다 (추격 매수 피하기)
-  5. 최근 1년 이익과 올해 추정 이익이 모두 흑자, PER 25배 이하
+  5. 최근 1년 이익과 올해 추정 이익이 모두 흑자, 올해 추정이 최근 1년보다 10% 넘게 줄지 않음, PER 5~25배
+     (5배 아래는 한 번뿐인 이익이거나 이익이 꺾이기 직전일 때가 많아 뺀다)
   6. 산 양의 비율이 높은 순서로, 같은 업종은 2개까지, 모두 5개까지
 
 확인: python alerts/picks.py
@@ -33,7 +35,7 @@ import naver  # noqa: E402
 import stock  # noqa: E402
 
 RULES = {"min_cap": 1e12, "min_value": 1e10, "days": 5, "buy_days": 3, "min_strength": 3.0,
-         "max_day": 5.0, "max_run": 10.0, "max_per": 25.0, "per_industry": 2, "limit": 5}
+         "max_day": 5.0, "max_run": 10.0, "min_per": 5.0, "max_per": 25.0, "min_growth": 0.9, "per_industry": 2, "limit": 5}
 WORKERS = 12
 
 
@@ -104,10 +106,10 @@ def flow_signal(rows):
 def value_signal(close, d):
     """이익·가격 규칙(5). d는 stock.detail 응답. 통과하면 {'per','forward'}, 아니면 None."""
     eps, cns = d.get("eps"), d.get("cnsEps")
-    if not eps or eps <= 0 or (cns is not None and cns <= 0):
+    if not eps or eps <= 0 or (cns is not None and cns < eps * RULES["min_growth"]):
         return None
     per = close / (cns or eps)
-    return {"per": per, "forward": bool(cns)} if per <= RULES["max_per"] else None
+    return {"per": per, "forward": bool(cns)} if RULES["min_per"] <= per <= RULES["max_per"] else None
 
 
 def choose(rows):
@@ -140,15 +142,11 @@ def reasons(s, v, d):
 
 def cautions(s, v, d, zone=None):
     """조심할 점. 중요한 것부터 2개까지. 걸리는 게 없으면 그렇다고 적는다."""
-    out, eps, cns = [], d.get("eps"), d.get("cnsEps")
+    out, cns = [], d.get("cnsEps")
     if s["day"] <= -4:
         out.append(f"기준일에 {abs(s['day']):.1f}% 하락. 나쁜 소식이 있었는지 뉴스 확인")
     if zone and zone["id"] in ("in_hi", "above_hi"):
         out.append("정해 둔 적정 가격 밴드의 위쪽이라 비싼 구간")
-    if v["per"] < 5:
-        out.append(f"PER {v['per']:.1f}배는 지나치게 낮은 값. 한 번뿐인 이익이거나 시장이 이익 감소를 걱정하는 것일 수 있음")
-    if cns and eps and cns < eps * 0.9:
-        out.append(f"올해 이익이 최근 1년보다 {(1 - cns / eps) * 100:.0f}% 줄 것으로 예상")
     if s["gap20"] is not None and s["gap20"] < 0:
         out.append(f"아직 20일 평균 가격보다 {abs(s['gap20']):.1f}% 아래")
     if d.get("high52") and s["close"] >= d["high52"] * 0.95:
