@@ -14,6 +14,7 @@
   그래서 화면에 '사라는 신호가 아니에요'와 이 숫자를 같이 적는다. 규칙을 바꾸면 다시 시험하고 문구도 고친다.
 - 시세는 네이버 공개 JSON을 일반 요청으로 받는다 (`alerts/naver.py`, `api/stock.py`). 봇 차단을 우회하는 방법은 쓰지 않는다.
 - `api/chart.py`(Yahoo, 브라우저 TLS 흉내)는 이제 페이지에서 쓰지 않는다. 아래 claude.ai 스냅샷판(`artifact/build.py`)만 쓴다.
+- 함수는 서울(`vercel.json`의 `regions: icn1`)에서 돈다. 미국에서 돌면 네이버를 300번 부르는 데 25초쯤 걸렸다.
 - 테스트: `python -m unittest alerts/test_today.py alerts/test_picks.py alerts/test_movers.py alerts/test_run.py`
 
 ## 배포
