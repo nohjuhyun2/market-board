@@ -3,3 +3,8 @@
 __pycache__/
 artifact
 .github
+# 2027-01-01 화면을 닫아서 배포에서 뺀 것 (코드는 남겨 둠)
+api/today.py
+api/stock.py
+api/chart.py
+tradingview.html
