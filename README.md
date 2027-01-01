@@ -46,7 +46,7 @@
 
 ## claude.ai 아티팩트 (스냅샷판)
 
-- 주소: https://claude.ai/artifact/5aWhL3fpibC1KuHHFrK6ZM (비공개, 공유는 페이지의 Share 메뉴에서)
+- 2027-01-01에 claude.ai 페이지를 지웠다. 코드와 마지막 스냅샷은 `artifact/`에 남아 있다.
 - 아티팩트는 외부 요청(TradingView 위젯, /api 호출)이 막혀 있어서 실시간이 아니다.
   `artifact/build.py`가 `api/` 코드를 로컬에서 돌려 `artifact/data.json`에 스냅샷을 저장하고,
   `artifact/page.html`은 그 파일만 읽는다. 편집은 스냅샷 안에서 숨기기·순서 바꾸기만 된다.
